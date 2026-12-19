@@ -837,5 +837,15 @@ Popup, a row in Extras and the page of 36 (mock approved: `build/review-2026-12-
 **Checked** on Windows, hidden: keys, mouse, wheel, scroll bar, pad buttons; Italian; the popup with a message, the ladder's
 prompt, F1, the phone and the chapter's end; 60 fps before, during and after it. On the Mac (M1) the same
 keys, mouse and pad buttons, the popup with F1 and the phone, the stand-in launcher, and no slowdown. On the Deck
-the build, the unit tests and the stand-in launcher. **Not checked:** earning one by playing a whole chapter; the popup
-and the page on the Deck.
+the build, the unit tests and the stand-in launcher. The popup and
+the page on the Deck too. **Not checked:** earning one by playing a whole chapter.
+
+## 2026-12-19: Mercenary mode played
+
+- **The run** R = `*(0x238d80)`: +0x58 score, +0x5c kills, +0x7c best combo, +0x68 the clock in ms (120000 at the start; a poke ends a
+  run at once), +0x50 / +0x54 the tables of what each star needs (list at +0x10, count +0x14).
+- **Rank** 0xf76fc(R): stars 1 to 5 need a score of 0, 1000, 3000, 8000, 15000 **and** a best combo of 0, 2, 4, 5, 10, the same in both
+  stages. 0xb8a08 ends the run and unlocks `Baggage_3_Star` / `DutyFree_3_Star` at exactly 3 stars, `..._5_Star` at 5: a
+  5 star run doesn't give the 3 star one (the game's own rule).
+- **Results took a press too early**: `results.rs` kept one made in the 2 s before its buttons come, so Space, E or A still pressed
+  from the fight started a new run before the results could be read. Lost now, as in the game.

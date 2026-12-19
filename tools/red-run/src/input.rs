@@ -1097,9 +1097,11 @@ fn results_screen(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         s.results_seen = results::serial();
         dead_opened(s);
     }
-    // Clicks only once the buttons are there to see.
+    // Only once the buttons are there to see, as in the game: the time runs
+    // out in the middle of a fight, and Space, E or A still being pressed for
+    // it would start a new run before the results could be read.
     let click = s.low_click.take().filter(|_| results::ready()).and_then(results::at);
-    let key = dead_keys(s);
+    let key = dead_keys(s).filter(|_| results::ready());
     if s.dead_choice.is_none() {
         if let Some(a) = click.or(key) {
             s.dead_choice = Some(a);

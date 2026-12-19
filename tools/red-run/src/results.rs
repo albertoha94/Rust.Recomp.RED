@@ -7,7 +7,7 @@
 //! opens it, 2 closes it, 3 comes every step. The game shows its buttons once
 //! its delay is over (0xdca78(0) gives 0; 2 s, "MercFinishKeyDelayMS"), and
 //! takes no press before; the port's fade in then, and a press made before is
-//! kept. The game's own are not drawn (hud.rs) and take no clicks: their
+//! lost too. The game's own are not drawn (hud.rs) and take no clicks: their
 //! touch areas reach into the port's plates. input.rs reads the keys.
 
 use crate::actions::{self, Pad, Scheme};

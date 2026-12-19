@@ -290,7 +290,7 @@ The designer's gaps of 2026-12-12 (`design/improvements-2026-12-12.md`) and how 
 | 7 | Controller layout off the cross-port decision | Fixed: knife LB toggle, slash RT, B nothing |
 | 8 | Repeat timings, drawn pointer, bar order | Fixed: 0.22 / 0.055 s, OS cursor only, rail order |
 | 9 | Xbox glyphs only | PS5, Switch, Deck prompts and pictures added (checked with `RED_DEVICE`; no real pad of those kinds tried) |
-| 10 | Mercenary controls not checked | Open |
+| 10 | Mercenary controls not checked | Checked 2026-12-19, both stages (scripted input): works; Results no longer takes a press left over from the fight |
 
 ## Rules (unchanged from ReVS)
 
