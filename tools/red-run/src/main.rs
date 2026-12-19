@@ -21,6 +21,7 @@
 //!   host functions     0xFFF0_0000 + 4 * index (never mapped: calling one
 //!                      through a pointer lands in rc_miss, which dispatches)
 
+mod achievements;
 mod aim;
 mod airplay;
 mod audio;
@@ -63,6 +64,7 @@ mod results;
 mod round;
 mod shop;
 mod keypad;
+mod launcher;
 mod notes;
 mod screens;
 mod sliders;
@@ -463,6 +465,7 @@ fn main() {
         None if player_given => Some(player as usize - 1),
         None => None,
     });
+    let scripted = args.iter().any(|a| ["--tap=", "--hold=", "--key=", "--control="].iter().any(|s| a.starts_with(s)));
     // --tap=F:x,y: tap at frame F, landscape game points (480 x 320).
     // --hold=F1-F2:x,y[>x2,y2]: finger down from F1 to F2 (optionally dragged).
     let taps = touch::parse_taps(&args);
@@ -632,6 +635,9 @@ fn main() {
         }
         return;
     }
+
+    // Achievements for RecompLauncher, when it started the game.
+    launcher::start(scripted);
 
     // 1. Load every image.
     let mut loaded = Vec::new();
@@ -917,6 +923,7 @@ fn main() {
         println!("{l}");
     }
     println!("heap: {} KB in use", (h.heap.used() + 1023) / 1024);
+    launcher::finish();
     coverage_write();
     // Repeated last, so the reason the run ended is never scrolled away.
     println!("end of run: {outcome}");
@@ -977,7 +984,7 @@ fn trace_setup() {
     let list = std::env::var("RED_TRACE_FN").unwrap_or_default();
     let traced: std::collections::HashSet<u32> =
         list.split(',').filter_map(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).collect();
-    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()) {
+    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()) {
         add_hook(a);
     }
     *TRACED.write().unwrap() = Some(traced);
@@ -1056,6 +1063,7 @@ pub(crate) unsafe extern "C" fn rc_trace(c: *mut Cpu, addr: u32) -> i32 {
     keypad::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     notes::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     sliders::on_enter(host(), &mut *c, addr);
+    achievements::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     gamestate::on_enter(addr, (*c).r[0], host().gfx.as_ref().map_or(0, |g| g.frames));
     if !TRACED.read().unwrap().as_ref().is_some_and(|t| t.contains(&addr)) {
         return 0;

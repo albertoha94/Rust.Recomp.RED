@@ -199,7 +199,7 @@ Timing is real time, so scripted frame numbers drift by a few hundred frames bet
 | `RED_RBCHECK=1` | With each screenshot: how bright the game's own renderbuffer is (is black the game's or the port's?) |
 | `RED_GLSTATE=F` | From frame F: the GL state of the first draws (colour array, texture, blend, depth, framebuffer binding), the game's clears, depth range and framebuffer calls |
 | `--key=F1-F2:NAME` | Also `MouseRight` (held), `MouseRightClick`, `MouseMove:dx,dy` (every frame), `Wheel:n`, `Pad:a`, `Axis:lefty=-1` / `rightx`, `Unfocus` (focus lost at F1, back at F2), `Hover:x,y`, `Click:x,y` |
-| `--control=FILE` | A hidden run steered by lines added to FILE (key, shot, peek, poke, dump, trace, cov, quit; `ctl.rs`) |
+| `--control=FILE` | A hidden run steered by lines added to FILE (key, shot, peek, poke, dump, trace, cov, unlock, quit; `ctl.rs`) |
 | `RED_HIDDEN_FULL=1` | With `--hidden`: the hidden window at the size full screen uses (layout and mouse mapping) |
 | `--hidden` / `RED_HIDDEN=1` | The window is never shown (no full screen); the mouse is never captured, warped or hidden (logged with `RED_INPUTLOG`). Use it for every scripted run |
 | `--dump=F1,F2,...:FILE` | Memory dumps at several frames (`FILE.F1`, ...); one frame keeps `FILE` |
@@ -272,6 +272,7 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
 15. **Achievements** (2026-12-14, looked at only): the game has its 36 (1000 points; names and texts in the string
     table) and unlocks them (Use a herb to full health: "Never felt better!", id 12, saved and read back), but shows
     nothing on an unlock and no menu opens its list screen (0xd41a4, `fe_Achievements`). Table in DEVELOPMENT.md.
+    Reported to RecompLauncher since 2026-12-19 (`achievements.rs`, `launcher.rs`); nothing in the game itself yet.
 16. **Full screen** is a borderless window one pixel taller than the display (2026-12-14, RE4's fix: recorders
     lose a window of exactly the display's size). Recording itself has to be tried by the user.
 

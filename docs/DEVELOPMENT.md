@@ -793,3 +793,24 @@ the movie; every button of the virtual controllers (four kinds on Windows; Xbox 
 Deck); the Deck's own controller opens with two trackpads; on the Mac libusb loads from beside the game; a package was made
 on the Mac and on the Deck. **Not checked:** a real controller with a cable on the Mac, sound by ear, the green button in a visible window
 with SDL 3.
+
+## 2026-12-19: achievements for RecompLauncher
+
+The game's own 36 (table under "Achievements" above) go to RecompLauncher's "Recomp Achievements".
+
+- **`achievements.rs`**: hooks the manager's step (0xbcb8c) and compares the game's list (S+0x32c ids, S+0x330 count) with the
+  last look. What is there at the first look is sent as `earlier`, later ones as new. The list is one for the whole game,
+  not per slot. 0x8b7f6(S, n), a slot loaded by Continue or Load Game, sends `save_loaded`.
+- **All 36 have code that unlocks them.** Names are hashed (djb2, lower case): `Ch%d_Complete`, `Health_Maxed`, `Money`, ...; the
+  tyrants are `Boss_Battle1`..`3`, from the level scripts (`SetAchieved` in infirmary, planecargo and warehouse `_story`).
+- **`launcher.rs`**: RE4's own client of the launcher's channel (`RL_SESSION`: a named pipe or a socket, one JSON object
+  per line), on a thread of its own. Without `RL_SESSION` it does nothing. `--key`, `--tap`, `--hold` and `--control` runs say `casual`.
+- **The list** for the website's List Builder is `tools/release/achievements-list.json` (460 points on the launcher's scale of 5, 10,
+  25, 50; a test keeps it equal to the code). The event names are for good. `rust-recomp-red` is our guess at the
+  game's id there: check it (`GAME` in `launcher.rs` and the list) once the game is listed.
+- **Tests**: `RL_ACH_TEST=<list file>` without the launcher prints every message; `unlock N` in a control file makes the
+  game unlock one by its own call.
+
+**Checked** on Windows, macOS and the Deck with a stand-in for the launcher written from its public description: new unlocks sent once,
+kept over a lost connection, sent as `earlier` on the next start; Continue; no launcher at all. **Not checked:** the real
+launcher, and earning them by playing (the tests call the game's unlock without its condition).

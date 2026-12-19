@@ -58,6 +58,7 @@ it yet, please report what you find.
 | Actions bar: what each key or button does on the screen | ✅ Tested |
 | Phone: map, items, log, notes, key items and options with keys, controller and mouse | ✅ Tested |
 | Load Game, merchant, security keypad, memos, radio, results, "You Are Dead", Mercenary menus | ✅ Tested |
+| Achievements: the game's own 36 (the iOS game never shows them) are reported to [RecompLauncher](https://recomplauncher.com) when it starts the game. Without the launcher nothing is shown | ⚠️ Tested with a stand-in for the launcher; they show there once the game and its list are on its website |
 
 ## Playing it
 

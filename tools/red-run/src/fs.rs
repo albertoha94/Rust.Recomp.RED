@@ -95,6 +95,8 @@ pub struct Fs {
     /// `HOME/<App>.app`.
     pub bundle_path: String,
     pub home: PathBuf,
+    /// The home had a save when the run began.
+    pub had_save: bool,
     files: HashMap<u32, Open>,
     cache: HashMap<String, Rc<Vec<u8>>>,
     errno: u32,
@@ -120,6 +122,7 @@ impl Fs {
             bundle: None,
             bundle_path: String::new(),
             home: PathBuf::new(),
+            had_save: false,
             files,
             cache: HashMap::new(),
             errno: 0,
@@ -144,6 +147,7 @@ impl Fs {
         if let Some((kept, aside, old)) = put_old_save_aside(&home) {
             println!("save: two save files; {aside} put aside as {old}, the game reads {kept}");
         }
+        self.had_save = ["savedata1.i3d", "savedata2.i3d"].iter().any(|f| home.join("Documents").join(f).is_file());
         self.home = home;
         Ok(())
     }

@@ -14,6 +14,7 @@
 //! | `dump FILE` | as `--dump` |
 //! | `trace ADDR,...` | logs calls of these game functions from now on |
 //! | `cov FILE` | the game functions that ran since the last `cov` |
+//! | `unlock N` | the game unlocks its achievement N (1-36, achievements.rs) |
 //! | `quit` | ends the run |
 
 use crate::Host;
@@ -79,6 +80,7 @@ pub fn pump(h: &mut Host, frame: u64) {
             ["dump", p] => crate::dump_memory(&PathBuf::from(p)),
             ["trace", list] => crate::trace_more(&list.split(',').filter_map(hex).collect::<Vec<_>>()),
             ["cov", p] => crate::coverage_window(&PathBuf::from(p)),
+            ["unlock", n] => crate::achievements::unlock(n.parse().unwrap_or(0)),
             ["quit"] => h.ui.max_frames = Some(frame + 1),
             [] => {}
             _ => println!("ctl: ?"),

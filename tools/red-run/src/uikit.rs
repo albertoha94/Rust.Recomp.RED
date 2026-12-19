@@ -301,6 +301,7 @@ pub fn run_loop(h: &mut Host, c: &mut Cpu) {
                     // wait for the system's loop: it lasts as long as the
                     // pointer rests on the green button.
                     println!("end of run: ended while the system held the event pump");
+                    crate::launcher::finish();
                     std::process::exit(0);
                 }
             });
