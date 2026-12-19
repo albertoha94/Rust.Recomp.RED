@@ -27,6 +27,7 @@ it yet, please report what you find.
 | Sound effects and music | ✅ Tested |
 | Saves kept across restarts | ✅ Tested |
 | Full screen by default; **Alt+Enter** switches to a window; `--windowed` | ✅ Tested |
+| macOS: the system's own full screen (green button, or **Option+Return**); the game keeps running while the green button's menu is open | ✅ Tested. ⚠️ Going in with one and out with the other: not tested |
 | Leaving the window in gameplay (Alt+Tab) frees the mouse and opens the phone, the game's pause | ✅ Tested |
 | Sharper picture: renders several times the game's 480 x 320, picked from your screen (1080p: 4x, M1 MacBook Air: 6x); `--scale=1..8` | ✅ Tested (about 60 frames a second on an M1 MacBook Air and a Steam Deck) |
 | **AI-upscaled menus, text and HUD:** made 4x larger on your own PC with Real-ESRGAN (bundled), one image at a time in the background while you play; each shows from the next start on | ✅ Tested |
@@ -149,7 +150,7 @@ on. They can also be given after the AppImage, e.g. `./Rust.Recomp.RED-...AppIma
 | Change page in menus | Q / E | LB / RB |
 | Phone's map: move / change floor | W A S D, arrows, mouse drag / + and - | left stick, D-pad / RT and LT |
 | Controls picture (Esc / B close it too) | F1 | View |
-| Full screen / window | Alt + Enter | |
+| Full screen / window | Alt + Enter (macOS: Option + Return) | |
 
 Controller buttons go by the letter printed on them. LB / RB are L1 / R1 on a PS5 controller and L / R on a Switch one.
 
