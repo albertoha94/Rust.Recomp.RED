@@ -193,6 +193,9 @@ pub fn screen(frame: u64) -> Option<&'static Screen> {
         // The phone: the page opened last (the map if none has yet).
         return Some(PAGES.iter().filter(|e| e.0.last.load(Relaxed) != 0).max_by_key(|e| e.0.last.load(Relaxed)).map_or(s, |e| e.1));
     }
+    if std::ptr::eq(s, &screens::EXTRAS) && crate::achievements_ui::is_open() {
+        return Some(&screens::ACHIEVEMENTS);
+    }
     // Settings over the phone: the phone's own step still runs under it.
     let phone = SCREENS.iter().any(|e| std::ptr::eq(e.1, &screens::PHONE_MAP) && e.0.recent(frame, 5));
     if std::ptr::eq(s, &screens::SETTINGS) && phone {

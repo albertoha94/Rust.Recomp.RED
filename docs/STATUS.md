@@ -272,7 +272,8 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
 15. **Achievements** (2026-12-14, looked at only): the game has its 36 (1000 points; names and texts in the string
     table) and unlocks them (Use a herb to full health: "Never felt better!", id 12, saved and read back), but shows
     nothing on an unlock and no menu opens its list screen (0xd41a4, `fe_Achievements`). Table in DEVELOPMENT.md.
-    Reported to RecompLauncher since 2026-12-19 (`achievements.rs`, `launcher.rs`); nothing in the game itself yet.
+    Reported to RecompLauncher since 2026-12-19 (`achievements.rs`, `launcher.rs`); in the game too
+    (`achievements_ui.rs`): a popup at the bottom centre, a row in Extras and the page of 36.
 16. **Full screen** is a borderless window one pixel taller than the display (2026-12-14, RE4's fix: recorders
     lose a window of exactly the display's size). Recording itself has to be tried by the user.
 

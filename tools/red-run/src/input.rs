@@ -258,6 +258,8 @@ struct State {
     round_seen: u32,
     /// A save list: a press with the mouse on it.
     list_press: Option<ListPress>,
+    /// The achievements page's scroll bar is held: how far from its top.
+    bar_grip: Option<f32>,
     /// How far the save list was scrolled on the last pass.
     list_scroll: i32,
     /// Items: where a press on the selected row went down (window units).
@@ -1684,7 +1686,8 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         // The key that pressed "Take" or "Retry" does nothing on what it led to until
         // it is let go.
         let held = |k: Option<Kind>| matches!(k, Some(Kind::Round | Kind::Credits | Kind::Unlocked));
-        if matches!(s.screen, Some("take" | "dead" | "results")) || held(kind) || s.held_screen {
+        let page = crate::screens::ACHIEVEMENTS.name;
+        if name == Some(page) || s.screen == Some(page) || matches!(s.screen, Some("take" | "dead" | "results")) || held(kind) || s.held_screen {
             s.stale_keys = s.keys.clone();
             s.stale_pad = s.pad.clone();
         }
@@ -1696,10 +1699,13 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
             s.stale_stick = dead_zone(s.stick) != (0.0, 0.0);
         }
         s.held_screen = held(kind);
+        let from_page = s.screen == Some(page) && is(&crate::screens::EXTRAS);
         s.screen = name;
         s.focus = if confirm_dialog {
             // Yes / No: never on Yes by itself.
             list.last().map(|b| b.name)
+        } else if from_page {
+            Some(crate::achievements_ui::NAME)
         } else {
             let start = crate::menus::start().filter(|_| own_rows).and_then(|n| list.iter().find(|b| b.name == n));
             start.or(list.iter().find(|b| crate::screens::enabled(b))).or(list.first()).map(|b| b.name)
@@ -1787,6 +1793,10 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     }
     if let Some(Kind::Credits | Kind::Unlocked) = kind {
         bar_screen(h, c, s, frame, scr, pointer);
+        return;
+    }
+    if is(&crate::screens::ACHIEVEMENTS) {
+        achievements_page(h, s, frame, now, pointer);
         return;
     }
     // A cutscene with timed circles: no Next / Skip (it can't be skipped);
@@ -1926,6 +1936,7 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
                         crate::menus::choose(x, b.name);
                     }
                 }
+                _ if b.name == crate::achievements_ui::NAME => open_achievements(),
                 // The phone's lists: chosen in the game itself (phone.rs).
                 Some(row) => crate::phone::choose(row),
                 None => queue_press(s, frame, &b),
@@ -2042,6 +2053,59 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     };
     crate::menus::built(scr, s.focus);
     show(h, s, ui, notice_at, if radio { UiFor::Radio } else { UiFor::Menu }, focus, prompt, pointer);
+}
+
+/// The page opens on the game's next step.
+fn open_achievements() {
+    crate::sound::play(crate::sound::SELECT);
+    crate::achievements_ui::open();
+}
+
+/// The achievements page (mock approved 2026-12-19): no box, its rows do
+/// nothing. Up / Down scroll a row, Q / E (the bumpers) five, the wheel and
+/// the bar too; Esc, B or a right click goes back to Extras.
+fn achievements_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool) {
+    use crate::achievements_ui as page;
+    s.hover = None;
+    // A drag of the bar.
+    if let (Some(grip), Some(at)) = (s.bar_grip, s.mouse_at) {
+        page::scroll_to(page::dragged(at.1, grip));
+    }
+    let wheel = std::mem::take(&mut s.wheel);
+    let dir = menu_dir(s).1;
+    let fresh = dir != 0 && (0, dir) != s.nav_dir;
+    let mut by = -wheel;
+    if fresh || (dir != 0 && now >= s.nav_next) {
+        s.nav_next = now + if fresh { NAV_DELAY } else { NAV_REPEAT };
+        by = dir;
+    }
+    s.nav_dir = (0, dir);
+    let back = down(s, &[K::Q, K::PageUp], &[Button::LeftShoulder]);
+    let on = down(s, &[K::E, K::PageDown], &[Button::RightShoulder]);
+    let (back, on) = (pressed(s, "page back", back), pressed(s, "page on", on));
+    if back || on {
+        by = if on { page::SHOWN } else { -page::SHOWN };
+    }
+    if by != 0 {
+        if page::scroll_to(page::top() + by) {
+            log_input(|| format!("menu: achievements from {}, frame {frame}", page::top() + 1));
+            crate::sound::play(crate::sound::HIGHLIGHT);
+        } else if fresh || back || on {
+            crate::sound::play(crate::sound::DUD);
+        }
+    }
+    let leave = down(s, &[K::Escape, K::Backspace], &[Button::B]);
+    if pressed(s, "back", leave) | std::mem::take(&mut s.right_click) {
+        log_input(|| format!("menu: achievements closed, frame {frame}"));
+        crate::sound::play(crate::sound::BACK);
+        s.bar_grip = None;
+        page::close();
+    }
+    let mut ui = actions::rail(s.scheme, &[Act::Scroll, Act::Page, Act::Back], actions::BOTTOM);
+    let notice_at = ui.len();
+    ui.extend(notice::frame(now, pads(h)));
+    crate::menus::built(None, None);
+    show(h, s, ui, notice_at, UiFor::Menu, None, 0..0, pointer);
 }
 
 /// The "Quit game?" dialog over the title (mock 3): its keys and drawing.
@@ -2369,6 +2433,21 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                         continue;
                     }
                 }
+                // The port's achievements page: only its scroll bar takes
+                // presses, the game's hidden rows under it none.
+                if p != 3 && s.quit.is_none() && gamestate::screen(frame).is_some_and(|x| std::ptr::eq(x, &crate::screens::ACHIEVEMENTS)) {
+                    use crate::achievements_ui as page;
+                    if p == 0 {
+                        match at.and_then(page::bar_at) {
+                            Some(page::Bar::Thumb(grip)) => s.bar_grip = Some(grip),
+                            Some(page::Bar::Page(by)) => {
+                                page::scroll_to(page::top() + by);
+                            }
+                            None => {}
+                        }
+                    }
+                    continue;
+                }
                 // The Story scores: the game would select an empty row too and
                 // leave it red (2026-12-16), so it gets no touch on the list.
                 if !in_game && s.quit.is_none() && p == 0 {
@@ -2385,6 +2464,7 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                 if p == 3 {
                     s.mouse_fire = false;
                     s.arrow = None;
+                    s.bar_grip = None;
                     if let (Some(d), Some(a)) = (s.row_press.take(), at) {
                         if (d.0 - a.0).abs() < 6.0 && (d.1 - a.1).abs() < 6.0 && gamestate::screen(frame).is_some_and(crate::phone::is_list_screen) {
                             log_input(|| format!("menu: click the selected item, frame {frame}"));
@@ -2430,6 +2510,9 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                     }
                 } else if p == 0 && !at.is_some_and(|a| inside([0.0, 0.0, 480.0, 320.0], a)) {
                     // On the black bars.
+                } else if p == 0 && is(&crate::screens::EXTRAS) && at.is_some_and(|a| crate::screens::EXTRAS.buttons.iter().any(|b| b.name == crate::achievements_ui::NAME && inside(b.rect, a))) {
+                    log_input(|| format!("menu: click {}, frame {frame}", crate::achievements_ui::NAME));
+                    open_achievements();
                 } else if let Some(i) = at.filter(|_| p == 0 && is(&crate::screens::RADIO)).and_then(|a| crate::take::radio_at(a, frame)) {
                     let r = &crate::screens::RADIO;
                     if let Some(b) = if i == crate::take::SKIP { r.back } else { r.next } {

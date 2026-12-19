@@ -215,6 +215,9 @@ pub unsafe fn on_upload(g: &mut dyn GLES, target: u32, level: i32, fmt: u32, typ
             ANY_READY.store(true, std::sync::atomic::Ordering::Release);
         });
     }
+    if key == MENU_FONT {
+        MENU_FONT_TEX.store(tex, std::sync::atomic::Ordering::Relaxed);
+    }
     if key == SMALL_FONT {
         SMALL_FONT_TEX.store(tex, std::sync::atomic::Ordering::Relaxed);
     }
@@ -267,6 +270,14 @@ static SMALL_FONT_TEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU
 pub fn small_font_tex() -> u32 {
     SMALL_FONT_TEX.load(std::sync::atomic::Ordering::Relaxed)
 }
+/// The game's menu font (128 x 256, its Latin letters: gamefont.rs).
+const MENU_FONT: u64 = 0xec472009965e3383;
+static MENU_FONT_TEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Its GL texture, if uploaded.
+pub fn menu_font_tex() -> Option<u32> {
+    Some(MENU_FONT_TEX.load(std::sync::atomic::Ordering::Relaxed)).filter(|&t| t != 0)
+}
 /// Its GL texture name (0: not uploaded, or deleted).
 static ICON_TEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
@@ -301,6 +312,7 @@ pub fn on_delete(names: &[u32]) {
     for &n in names {
         let _ = ICON_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = GLOW_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
+        let _ = MENU_FONT_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = SMALL_FONT_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         for t in &PAD_TEX {
             let _ = t.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);

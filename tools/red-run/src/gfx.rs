@@ -138,6 +138,11 @@ pub enum Ui {
     /// A ring: centre, inner and outer radius, RGBA at the inner and at the
     /// outer edge (a radial gradient; glows, pulses).
     Ring((f32, f32), f32, f32, [f32; 4], [f32; 4]),
+    /// Rectangle (x, y, w, h), RGBA at its left and at its right edge.
+    Across([f32; 4], [f32; 4], [f32; 4]),
+    /// Text in the game's menu font, at its size (gamefont.rs): left end and
+    /// the line's middle, RGBA. A `Label` if the font isn't uploaded.
+    Game((f32, f32), String, [f32; 4]),
 }
 
 impl Ui {
@@ -159,6 +164,8 @@ impl Ui {
             Ui::Poly(v, top, bottom) => Ui::Poly(v, f(top), f(bottom)),
             Ui::Icon(r, src, c) => Ui::Icon(r, src, f(c)),
             Ui::Ring(c, r0, r1, c0, c1) => Ui::Ring(c, r0, r1, f(c0), f(c1)),
+            Ui::Across(r, a, b) => Ui::Across(r, f(a), f(b)),
+            Ui::Game(o, t, c) => Ui::Game(o, t, f(c)),
         }
     }
 
@@ -179,6 +186,9 @@ impl Ui {
             Ui::Poly(v, a, b) => Ui::Poly(v.into_iter().map(p).collect(), a, b),
             Ui::Icon(q, src, o) => Ui::Icon(r(q), src, o),
             Ui::Ring(c, r0, r1, c0, c1) => Ui::Ring(p(c), r0 * k, r1 * k, c0, c1),
+            Ui::Across(q, a, b) => Ui::Across(r(q), a, b),
+            // (The font has one size.)
+            Ui::Game(o, t, c) => Ui::Game(p(o), t, c),
         }
     }
 }
@@ -471,6 +481,47 @@ unsafe fn draw_ui(items: &[Ui]) {
                     }
                     gl::End();
                 }
+                gl::Disable(gl::BLEND);
+                gl::Disable(gl::TEXTURE_2D);
+            }
+            Ui::Across([x, y, w, h], a, b) => {
+                gl::Enable(gl::BLEND);
+                gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+                gl::ShadeModel(gl::SMOOTH);
+                gl::Begin(gl::QUADS);
+                for (px, py, c) in [(*x, *y, a), (x + w, *y, b), (x + w, y + h, b), (*x, y + h, a)] {
+                    gl::Color4f(c[0], c[1], c[2], c[3]);
+                    let (vx, vy) = ndc(px, py);
+                    gl::Vertex2f(vx, vy);
+                }
+                gl::End();
+                gl::Disable(gl::BLEND);
+            }
+            Ui::Game((x0, cy), text, c) => {
+                let Some(tex) = crate::textures::menu_font_tex() else {
+                    draw_ui(&[Ui::Label((*x0, *cy), text.clone(), 22.0, *c)]);
+                    continue;
+                };
+                let ((tw, th), lh) = (crate::gamefont::SHEET, crate::gamefont::LINE);
+                gl::Enable(gl::TEXTURE_2D);
+                gl::BindTexture(gl::TEXTURE_2D, tex);
+                gl::TexEnvi(gl::TEXTURE_ENV, gl::TEXTURE_ENV_MODE, gl::MODULATE as _);
+                gl::Enable(gl::BLEND);
+                gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+                gl::Color4f(c[0], c[1], c[2], c[3]);
+                gl::Begin(gl::QUADS);
+                let y = cy - lh / 2.0;
+                for (dx, [sx, sy, sw]) in crate::gamefont::layout(text).0 {
+                    // Half a texel round the ink: its soft edge.
+                    let (x, w) = (x0 + dx - 0.5, sw + 1.0);
+                    let (u0, u1, v0, v1) = ((sx - 0.5) / tw, (sx + sw + 0.5) / tw, sy / th, (sy + lh) / th);
+                    for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x + w, y + lh, u1, v1), (x, y + lh, u0, v1)] {
+                        gl::TexCoord2f(u, v);
+                        let (vx, vy) = ndc(px, py);
+                        gl::Vertex2f(vx, vy);
+                    }
+                }
+                gl::End();
                 gl::Disable(gl::BLEND);
                 gl::Disable(gl::TEXTURE_2D);
             }
@@ -1024,7 +1075,27 @@ impl Gfx {
         under.extend(crate::pda::frame(h, self.frames, self.scheme));
         // The timed circles' key, as the game draws the circle this frame.
         under.extend(crate::qte::frame(h, self.frames, self.scheme));
+        // The achievements' row in Extras or their page; the popup for a new
+        // one, over the rest. It waits while something else has its place.
+        under.extend(crate::achievements_ui::frame(self.frames));
+        if crate::achievements_ui::page_drawn(self.frames) {
+            // Extras' box, until input.rs has seen the page.
+            focus = None;
+        }
+        let place = {
+            use crate::achievements_ui::Place;
+            let playing = now_for == Some(UiFor::Gameplay) && !screen;
+            let ended = results || (round && crate::notes::up(self.frames, crate::notes::CHAPTER));
+            if !playing && !ended {
+                Place::Away
+            } else if playing && (stale || !self.ui_prompt.is_empty() || crate::gamestate::message_up(self.frames) || crate::controls::shown() || crate::take::visible()) {
+                Place::Taken
+            } else {
+                Place::Free
+            }
+        };
         ui.splice(0..0, under);
+        ui.extend(crate::achievements_ui::popup(h.ui.now(), place));
         let (capture, frames) = (self.capture_next, self.frames);
         let (mut fbo, mut tex) = (self.present_fbo, self.present_tex);
         {

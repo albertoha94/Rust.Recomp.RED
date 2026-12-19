@@ -3,8 +3,9 @@
 //! The game decides when one is earned: 0xf7d28(manager, hash of its name)
 //! puts it in a queue, the manager's step (0xbcb8c) takes it from there into
 //! the list in the save manager `S` (+0x32c: ids, +0x330: how many), and the
-//! game saves. Nothing is shown. The list is one for the whole game, not per
-//! save slot, and is read with the save file as the game starts.
+//! game saves. The game shows nothing (achievements_ui.rs does). The list is
+//! one for the whole game, not per save slot, and is read with the save file
+//! as the game starts.
 //!
 //! Here that list is looked at on each step of the manager: what is in it the
 //! first time was earned in an earlier run, what comes later is new.
@@ -16,6 +17,10 @@ use std::sync::Mutex;
 const SAVE_MANAGER: u32 = 0x238d18;
 /// The manager's step.
 const STEP: u32 = 0xbcb8c;
+/// What the manager does on each step of the five seconds it gives a server
+/// that isn't there (a timer ends them): only sleep 10 ms, which took the game
+/// from 60 to 38 frames a second after each achievement. Skipped (main.rs).
+pub const WAITING: u32 = 0xbcb54;
 /// (S, n): save slot n becomes the game being played (Continue, Load Game).
 const LOAD_SLOT: u32 = 0x8b7f6;
 /// (manager, hash of the name): an achievement is earned.
@@ -63,6 +68,46 @@ pub const LIST: [(&str, &str, u32, u32); 36] = [
     ("all_treasure", "Leon, Kleptomaniac", 30, 0x5e91aba8),
 ];
 
+/// What to do for each, as on RecompLauncher's list.
+pub const TEXTS: [&str; 36] = [
+    "Complete Chapter 1 without dying",
+    "Complete Chapter 2 without dying",
+    "Complete Chapter 3 without dying",
+    "Complete Chapter 4 without dying",
+    "Complete Chapter 5 without dying",
+    "Complete Chapter 6 without dying",
+    "Complete Chapter 7 without dying",
+    "Complete Chapter 8 without dying",
+    "Complete Chapter 9 without dying",
+    "Complete Chapter 10 without dying",
+    "Complete Chapter 11 without dying",
+    "Max out Leon's health bar",
+    "Collect more than $10,000",
+    "Max out the Handgun",
+    "Max out the Rifle",
+    "Max out the Magnum",
+    "Max out the TMP",
+    "Max out the Riot Gun",
+    "Max out the Shotgun",
+    "Max out the Punisher",
+    "Survive the Easy difficulty",
+    "Survive the Normal difficulty",
+    "Survive the Professional difficulty",
+    "Complete the game in under 45 minutes",
+    "Kill 100+ enemies",
+    "Defeat the first tyrant without dying",
+    "Defeat the second tyrant without dying",
+    "Defeat the third tyrant without dying",
+    "Perform 20 headshots",
+    "Perform 50 headshots",
+    "Attain a 9 kill combo",
+    "Gain a 3 Star ranking in Baggage Mercenary Mode",
+    "Gain a 3 Star ranking in Duty Free Mercenary Mode",
+    "Gain a 5 Star ranking in Baggage Mercenary Mode",
+    "Gain a 5 Star ranking in Duty Free Mercenary Mode",
+    "Collect all treasure items",
+];
+
 #[derive(Default)]
 struct Seen {
     /// The list was looked at.
@@ -87,8 +132,8 @@ impl Seen {
     }
 }
 
-pub fn hooks() -> [u32; 2] {
-    [STEP, LOAD_SLOT]
+pub fn hooks() -> [u32; 3] {
+    [STEP, WAITING, LOAD_SLOT]
 }
 
 /// The ids in the save manager's list.
@@ -117,6 +162,7 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32, frame: u64) {
                 let (event, title, ..) = LIST[id - 1];
                 if !earlier {
                     println!("achievement unlocked: {title} ({event}), frame {frame}");
+                    crate::achievements_ui::earned(id);
                 }
                 crate::launcher::event(event, frame, earlier);
             }
@@ -134,6 +180,11 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32, frame: u64) {
         LOAD_SLOT => crate::launcher::save_loaded(frame),
         _ => {}
     }
+}
+
+/// Bit n: the player has id n.
+pub fn got() -> u64 {
+    SEEN.lock().unwrap().ids
 }
 
 /// `unlock` in a control file: the game unlocks this one on its next step.
@@ -163,6 +214,14 @@ mod tests {
         let mut s = Seen::default();
         assert_eq!(s.look(0), (0, true));
         assert_eq!(s.look(2), (2, false));
+    }
+
+    #[test]
+    fn texts_are_the_launchers() {
+        let list = include_str!("../../release/achievements-list.json");
+        for (a, text) in LIST.iter().zip(TEXTS) {
+            assert!(list.contains(a.1) && list.contains(text), "{text}");
+        }
     }
 
     /// The names the game's code uses, where they are known: the hash is djb2

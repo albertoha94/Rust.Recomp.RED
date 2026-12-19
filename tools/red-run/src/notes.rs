@@ -180,7 +180,7 @@ fn chapter_step(h: &Host, c: &mut Cpu, object: u32, msg: u32, cmds: Vec<Cmd>) {
     }
 }
 
-fn up(frame: u64, i: usize) -> bool {
+pub fn up(frame: u64, i: usize) -> bool {
     FRAMES[i].open.load(Relaxed) && FRAMES[i].last.load(Relaxed) + 10 > frame
 }
 

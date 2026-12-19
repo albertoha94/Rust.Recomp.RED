@@ -814,3 +814,26 @@ The game's own 36 (table under "Achievements" above) go to RecompLauncher's "Rec
 **Checked** on Windows, macOS and the Deck with a stand-in for the launcher written from its public description: new unlocks sent once,
 kept over a lost connection, sent as `earlier` on the next start; Continue; no launcher at all. **Not checked:** the real
 launcher, and earning them by playing (the tests call the game's unlock without its condition).
+
+## 2026-12-19: achievements in the game
+
+Popup, a row in Extras and the page of 36 (mock approved: `build/review-2026-12-14/mocks-achievements`).
+`achievements_ui.rs`; its letters `gamefont.rs`.
+
+- **Extras** is the game's handler 0xa08c8(O, msg): O+0xc its rows, +0x10 how many (3). The message's kind is what its
+  method +0x18 returns: 1 open, 2 close, 3 step. A row's y is the half word at +0x26 (81, 121, 161; 40 high), its parent
+  +0x3c (children +0x60, count +0x64: the heading and the rows). It is drawn, band and line too, while the bits 0x0808 of
+  +0xc are set. "About" goes 40 down for the port's row; under the page all four are hidden. The frame that opens Extras
+  is drawn before its first step, so the rows are also set at the hooks that run after the open message.
+- **Menu font**: texture `ec472009965e3383` (128 x 256, lines of 24, a texel is a point). Not copied: drawn from the
+  game's own texture while it is uploaded.
+- **Popup**: 4 s, one after another, four or more waiting in one. Its place is also the interact prompt's and near the
+  in-level message's: it gives way to them, F1, the phone and any other screen, and shows again in full if it was up for
+  less than 2.5 s. Also on the chapter's results.
+- **The game's wait**: after an unlock the game gives a server that isn't there 5 s (timer set by 0x95b50) and sleeps
+  10 ms in every step of them (0xbcb54): 38 fps instead of 60 after each achievement. The sleep is skipped
+  (`achievements::WAITING`), the 5 s stay, so the popup comes about 5 s after the deed.
+
+**Checked** on Windows, hidden: keys, mouse, wheel, scroll bar, pad buttons; Italian; the popup with a message, the ladder's
+prompt, F1, the phone and the chapter's end; 60 fps before, during and after it. Builds and unit tests on the Deck.
+**Not checked:** earning one by playing a whole chapter; the Mac.

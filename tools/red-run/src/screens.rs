@@ -250,13 +250,18 @@ pub static EXTRAS: Screen = Screen {
     buttons: &[
         b("Mercenary", 240.0, 165.0, 220.0, 36.0).when(Cond::Mercenary),
         b("High scores", 240.0, 205.0, 220.0, 36.0).when(Cond::HighScores),
-        b("About", 240.0, 244.0, 220.0, 36.0),
+        // The port's own row; "About" is moved down for it (achievements_ui.rs).
+        b(crate::achievements_ui::NAME, 240.0, 245.0, 220.0, 36.0),
+        b("About", 240.0, 285.0, 220.0, 36.0),
     ],
     back: Some(b("back", 24.0, 295.0, 40.0, 40.0)),
     next: None,
     pages: None,
     adjust: false,
 };
+
+/// Extras > Achievements, the port's own page (achievements_ui.rs).
+pub static ACHIEVEMENTS: Screen = Screen { name: "achievements", kind: Kind::Menu, buttons: &[], back: None, next: None, pages: None, adjust: false };
 
 /// The phone's pages, turned by the arrows at the top; the X at the bottom
 /// left closes the phone (Back). gamestate.rs says which page is up.

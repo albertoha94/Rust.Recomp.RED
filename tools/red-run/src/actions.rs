@@ -145,6 +145,8 @@ impl Confirm {
 pub enum Act {
     /// Arrow keys / D-pad; the arms that move the box lit ("ud", "lr", "udlr").
     Move(&'static str),
+    /// Up / down where there is no box: the achievements page.
+    Scroll,
     /// Left / right on a slider.
     Adjust,
     /// The phone's pages: Q E, LB RB.
@@ -170,6 +172,7 @@ impl Act {
     fn label(self) -> &'static str {
         match self {
             Act::Move(_) => "Move",
+            Act::Scroll => "Scroll",
             Act::Adjust => "Adjust",
             Act::Page => "Page",
             Act::Select(_) => "Select",
@@ -187,6 +190,7 @@ impl Act {
     fn prompt(self, scheme: Scheme) -> Prompt {
         match (scheme, self) {
             (Scheme::Keyboard, Act::Move(lit)) => Prompt::Arrows(lit),
+            (Scheme::Keyboard, Act::Scroll) => Prompt::Arrows("ud"),
             (Scheme::Keyboard, Act::Adjust) => Prompt::Arrows("lr"),
             (Scheme::Keyboard, Act::Page) => Prompt::Keys(&["Q", "E"]),
             (Scheme::Keyboard, Act::Type) => Prompt::Keys(&["0-9"]),
@@ -194,6 +198,7 @@ impl Act {
             (Scheme::Keyboard, Act::Select(Confirm::E) | Act::Next | Act::Continue) => Prompt::Keys(&["E"]),
             (Scheme::Keyboard, Act::Back | Act::Close | Act::Quit | Act::Skip) => Prompt::Keys(&["Esc"]),
             (Scheme::Controller, Act::Move(lit)) => Prompt::Pad(Pad::DPad(lit)),
+            (Scheme::Controller, Act::Scroll) => Prompt::Pad(Pad::DPad("ud")),
             (Scheme::Controller, Act::Adjust) => Prompt::Pad(Pad::DPad("lr")),
             (Scheme::Controller, Act::Page) => Prompt::Pad(Pad::Bumpers),
             (Scheme::Controller, Act::Select(_) | Act::Read | Act::Next | Act::Continue | Act::Type) => Prompt::Pad(Pad::Face("A")),
