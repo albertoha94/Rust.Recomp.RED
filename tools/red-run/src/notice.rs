@@ -1,0 +1,249 @@
+//! The port's header, on every screen: the icon of the control scheme in use
+//! (keyboard and mouse, or controller) in the top-left corner (4, 4, 44 x 30)
+//! and right of it (52, 4) a message for a few seconds. Always there, on
+//! every screen, even over the game's own corner icons (the user's decision,
+//! 2026-12-12: a notice that moves per screen would confuse).
+//!
+//! - At start: the icon alone, until a few seconds after the first input.
+//! - Switching between keyboard / mouse and a controller: "Control scheme
+//!   changed." and the new scheme's icon.
+//! - A controller unplugged: "Control disconnected".
+//!
+//! Everything fades in and out; the icon flashes for its first seconds.
+//! The scheme is whatever sent the last input (input.rs calls `used`).
+//!
+//! Ported from RE:VS (its UI handoff, section 5), in the port's palette
+//! (palette.rs).
+
+use crate::actions::Scheme;
+use crate::gfx::{label_width, Ui};
+use crate::palette::{rgba, ACCENT, ACCENT_HI, INK, WHITE};
+use std::sync::Mutex;
+
+/// A message fades in over FADE_IN, stays until SHOW (seconds), then fades
+/// out over FADE. An icon flashes for FLASH seconds after it appears.
+const FADE_IN: f64 = 0.3;
+const SHOW: f64 = 2.5;
+const FADE: f64 = 0.5;
+const FLASH: f64 = 2.0;
+const FLASH_HZ: f64 = 2.5;
+/// Text size (the game's font: cell height) and the header's margin, landscape points.
+const TEXT: f32 = 13.0;
+const MARGIN: f32 = 4.0;
+/// The message's left edge: right of the icon plate.
+const MSG_X: f32 = 52.0;
+
+struct State {
+    /// None until the first input (the icon then follows the controllers).
+    scheme: Option<Scheme>,
+    /// The message and when it was shown.
+    msg: Option<(String, f64)>,
+    /// When the first input came (the start icon fades after it).
+    first_input: Option<f64>,
+    /// When the header was first drawn (the start icon fades in from then).
+    start: Option<f64>,
+}
+
+static STATE: Mutex<State> = Mutex::new(State { scheme: None, msg: None, first_input: None, start: None });
+
+/// Input came from `s` at time `now`.
+pub fn used(s: Scheme, now: f64) {
+    let mut st = STATE.lock().unwrap();
+    if st.scheme.is_some_and(|old| old != s) {
+        st.msg = Some(("Control scheme changed.".to_string(), now));
+    }
+    if st.scheme != Some(s) {
+        println!("control scheme: {s:?}");
+    }
+    st.scheme = Some(s);
+    st.first_input.get_or_insert(now);
+}
+
+/// A controller was unplugged; `left` are still connected.
+pub fn disconnected(left: usize, now: f64) {
+    let mut st = STATE.lock().unwrap();
+    st.msg = Some(("Control disconnected".to_string(), now));
+    if left == 0 && st.scheme == Some(Scheme::Controller) {
+        st.scheme = Some(Scheme::Keyboard);
+    }
+}
+
+/// The scheme in use (before any input: a controller if one is connected).
+pub fn scheme(pads: usize) -> Scheme {
+    STATE.lock().unwrap().scheme.unwrap_or(if pads > 0 { Scheme::Controller } else { Scheme::Keyboard })
+}
+
+/// Opacity of something appearing at `since`: fading in.
+fn fade_in(now: f64, since: f64) -> f32 {
+    ((now - since) / FADE_IN).clamp(0.0, 1.0) as f32
+}
+
+/// Opacity of something that goes `SHOW` seconds after `since`: fading out.
+fn fade_out(now: f64, since: f64) -> f32 {
+    (1.0 - (now - since - SHOW) / FADE).clamp(0.0, 1.0) as f32
+}
+
+/// How visible the icon is now: with a message, and at start until after the
+/// first input.
+pub fn icon_shown(now: f64) -> f32 {
+    icon_alpha(&STATE.lock().unwrap(), now)
+}
+
+fn icon_alpha(st: &State, now: f64) -> f32 {
+    let start_a = st.start.map_or(0.0, |t| fade_in(now, t)) * st.first_input.map_or(1.0, |t| fade_out(now, t));
+    let msg_a = st.msg.as_ref().map_or(0.0, |m| fade_in(now, m.1) * fade_out(now, m.1));
+    msg_a.max(start_a)
+}
+
+/// The header to draw now (empty when there is nothing to show).
+pub fn frame(now: f64, pads: usize) -> Vec<Ui> {
+    let mut st = STATE.lock().unwrap();
+    let start = *st.start.get_or_insert(now);
+    let scheme = st.scheme.unwrap_or(if pads > 0 { Scheme::Controller } else { Scheme::Keyboard });
+    let msg = st.msg.as_ref().map(|(text, since)| (text, *since, fade_in(now, *since) * fade_out(now, *since))).filter(|m| m.2 > 0.0);
+    let icon_a = icon_alpha(&st, now);
+    // The icon (re)appears with each message: it flashes from then.
+    let shown_since = msg.map_or(start, |m| m.1.max(start));
+    let mut ui = Vec::new();
+    if let Some((text, _, a)) = msg {
+        // A see-through plate with an accent underline, like the game's bars.
+        let w = label_width(text, TEXT) + 12.0;
+        ui.push(Ui::Rect([MSG_X, MARGIN, w, 15.0], rgba(INK, 0.5 * a)));
+        ui.push(Ui::Rect([MSG_X, MARGIN + 14.0, w, 1.0], rgba(ACCENT_HI, a)));
+        ui.push(Ui::Label((MSG_X + 6.0, MARGIN + 7.5), text.clone(), TEXT, rgba(WHITE, a)));
+    }
+    if icon_a > 0.0 {
+        // Flashing for its first seconds: the icon pulses, the plate stays.
+        let t = now - shown_since;
+        let pulse = if t < FLASH { (0.625 + 0.375 * (t * FLASH_HZ * std::f64::consts::TAU).cos()) as f32 } else { 1.0 };
+        let (iw, ih) = (44.0, 30.0);
+        let ix = MARGIN;
+        ui.push(Ui::Rect([ix, MARGIN, iw, ih], rgba(INK, 0.5 * icon_a)));
+        ui.push(Ui::Rect([ix, MARGIN + ih - 1.0, iw, 1.0], rgba(ACCENT_HI, icon_a)));
+        let c = (ix + iw / 2.0, MARGIN + ih / 2.0 - 0.5);
+        // PS5, Switch and Steam Deck pads: their own icons (RE4's, recoloured).
+        let own = match (scheme, crate::actions::device()) {
+            (Scheme::Controller, crate::actions::Device::Ps5) => Some(crate::controls_art::ICON_PS5),
+            (Scheme::Controller, crate::actions::Device::Switch) => Some(crate::controls_art::ICON_SWITCH),
+            (Scheme::Controller, crate::actions::Device::Deck) => Some(crate::controls_art::ICON_DECK),
+            _ => None,
+        };
+        match own {
+            Some(shapes) => ui.extend(crate::controls::draw(shapes, c, 1.0).into_iter().map(|u| u.faded(icon_a * pulse))),
+            None => ui.extend(icon(scheme, c, icon_a * pulse)),
+        }
+    }
+    ui
+}
+
+/// The controller's outline and the band above it (bumpers and the guide
+/// button's part), in the reference picture's units (980 x 980).
+const PAD_BODY: [(f32, f32); 40] = [
+    (165.0, 285.0), (230.0, 262.0), (290.0, 246.0), (318.0, 252.0), (342.0, 268.0), (372.0, 300.0), (398.0, 326.0),
+    (430.0, 338.0), (550.0, 338.0), (582.0, 326.0), (608.0, 300.0), (638.0, 268.0), (662.0, 252.0), (690.0, 246.0),
+    (750.0, 262.0), (815.0, 285.0), (848.0, 318.0), (878.0, 410.0), (902.0, 510.0), (915.0, 610.0), (912.0, 705.0),
+    (888.0, 778.0), (842.0, 802.0), (800.0, 785.0), (745.0, 722.0), (695.0, 665.0), (660.0, 650.0), (320.0, 650.0),
+    (285.0, 665.0), (235.0, 722.0), (180.0, 785.0), (138.0, 802.0), (92.0, 778.0), (68.0, 705.0), (65.0, 610.0),
+    (78.0, 510.0), (102.0, 410.0), (132.0, 318.0), (148.0, 300.0), (157.0, 291.0),
+];
+const PAD_BAND: [(f32, f32); 20] = [
+    (182.0, 250.0), (205.0, 220.0), (255.0, 200.0), (305.0, 186.0), (338.0, 188.0), (378.0, 210.0), (602.0, 210.0),
+    (642.0, 188.0), (675.0, 186.0), (725.0, 200.0), (775.0, 220.0), (798.0, 250.0), (745.0, 236.0), (690.0, 228.0),
+    (650.0, 238.0), (590.0, 304.0), (550.0, 316.0), (430.0, 316.0), (390.0, 304.0), (330.0, 238.0),
+];
+
+/// The scheme's icon, centred at `c` (about 32 x 23 points), after the usual
+/// controller and keyboard pictograms: one accent shape (a gradient from the
+/// bright accent to a deeper one) with its details cut out in a very dark
+/// shade of it.
+pub fn icon(s: Scheme, c: (f32, f32), a: f32) -> Vec<Ui> {
+    let light = rgba(ACCENT_HI, a);
+    let deep = rgba([ACCENT[0] * 0.7, ACCENT[1] * 0.7, ACCENT[2] * 0.7], a);
+    let hole = rgba([ACCENT[0] * 0.18, ACCENT[1] * 0.18, ACCENT[2] * 0.18], a);
+    let mut v = Vec::new();
+    match s {
+        Scheme::Controller => {
+            // Reference units -> points.
+            let (k, ox, oy) = (32.0 / 850.0, 490.0, 495.0);
+            let pt = |(x, y): (f32, f32)| (c.0 + (x - ox) * k, c.1 + (y - oy) * k);
+            let shade = |y: f32| {
+                let t = ((y - 185.0) / 617.0).clamp(0.0, 1.0);
+                let m = |i: usize| light[i] + (deep[i] - light[i]) * t;
+                [m(0), m(1), m(2), a]
+            };
+            v.push(Ui::Poly(PAD_BAND.iter().map(|&q| pt(q)).collect(), shade(186.0), shade(316.0)));
+            v.push(Ui::Poly(PAD_BODY.iter().map(|&q| pt(q)).collect(), shade(246.0), shade(802.0)));
+            v.push(Ui::Circle(pt((490.0, 262.0)), 30.0 * k, hole));
+            // Two crosses (D-pad and left stick, as in the pictogram).
+            for (x, y) in [(255.0, 395.0), (378.0, 532.0)] {
+                let (cx, cy) = pt((x, y));
+                v.push(Ui::RoundRect([cx - 66.0 * k, cy - 22.0 * k, 132.0 * k, 44.0 * k], 10.0 * k, hole, hole));
+                v.push(Ui::RoundRect([cx - 22.0 * k, cy - 66.0 * k, 44.0 * k, 132.0 * k], 10.0 * k, hole, hole));
+            }
+            for x in [423.0, 555.0] {
+                v.push(Ui::Circle(pt((x, 395.0)), 18.0 * k, hole));
+            }
+            for (x, y) in [(723.0, 335.0), (665.0, 395.0), (783.0, 395.0), (723.0, 455.0)] {
+                v.push(Ui::Circle(pt((x, y)), 26.0 * k, hole));
+            }
+            // The right stick: a ring.
+            v.push(Ui::Circle(pt((602.0, 528.0)), 62.0 * k, hole));
+            v.push(Ui::Circle(pt((602.0, 528.0)), 47.0 * k, shade(528.0)));
+        }
+        Scheme::Keyboard => {
+            // Reference units (1920 x 1920) -> points.
+            let (k, ox, oy) = (32.0 / 1484.0, 960.0, 959.0);
+            let pt = |(x, y): (f32, f32)| (c.0 + (x - ox) * k, c.1 + (y - oy) * k);
+            let (x0, y0) = pt((218.0, 585.0));
+            v.push(Ui::RoundRect([x0, y0, 1484.0 * k, 748.0 * k], 100.0 * k, light, deep));
+            let key = |v: &mut Vec<Ui>, x: f32, y: f32, w: f32| {
+                let (kx, ky) = pt((x, y));
+                v.push(Ui::RoundRect([kx, ky, w * k, 97.0 * k], 16.0 * k, hole, hole));
+            };
+            for row in 0..3 {
+                for col in 0..9 {
+                    key(&mut v, 322.0 + col as f32 * 147.5, 690.0 + row as f32 * 148.0, 97.0);
+                }
+            }
+            for col in [0, 1, 7, 8] {
+                key(&mut v, 322.0 + col as f32 * 147.5, 1133.0, 97.0);
+            }
+            key(&mut v, 617.0, 1133.0, 686.0);
+        }
+    }
+    v
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn messages_and_scheme() {
+        // At start: the icon alone (no message), fading in, until after the
+        // first input.
+        let text = |ui: &[Ui]| ui.iter().any(|u| matches!(u, Ui::Label(..)));
+        assert!(frame(0.0, 0).is_empty());
+        let start_icon = frame(0.5, 0);
+        assert!(!start_icon.is_empty() && !text(&start_icon));
+        used(Scheme::Keyboard, 1.0);
+        assert!(!text(&frame(1.2, 0)));
+        assert!(frame(1.0 + SHOW + FADE + 0.1, 0).is_empty());
+        // A switch shows the message and the icon for a while.
+        used(Scheme::Controller, 10.0);
+        assert!(text(&frame(10.5, 1)));
+        assert!(frame(10.0 + SHOW + FADE + 0.1, 1).is_empty());
+        assert_eq!(scheme(1), Scheme::Controller);
+        // Unplugging the last controller goes back to the keyboard.
+        disconnected(0, 20.0);
+        assert_eq!(scheme(0), Scheme::Keyboard);
+        assert!(!frame(20.5, 0).is_empty());
+    }
+
+    #[test]
+    fn controller_outline_triangulates() {
+        for pts in [&PAD_BODY[..], &PAD_BAND[..]] {
+            assert_eq!(crate::gfx::triangulate(pts).len(), pts.len() - 2);
+        }
+    }
+}

@@ -1,0 +1,40 @@
+# Texture hash -> kind (ui, photo, font, sharp): RE:D images the port enlarges
+# by itself with --upscale. Hashes only, no game content.
+93334f7e46ba0015 ui    # 512x256 HUD and menu icons
+6bc6fcb755bc6a7c ui    # 128x128 control pad ring
+0d3fbf0b6d4a6de8 font  # 128x256 text sheet
+b0ed3fb09df2a4cf font  # 128x256 text sheet
+9a57ad79f38704bd font  # 128x256 text sheet
+4ab774592cda7681 font  # 128x256 text sheet
+754013118359aef2 ui    # 128x128 control pad centre
+60832c0c152380fc font  # 128x256 text sheet
+0b95a3047991c9d6 font  # 128x256 text sheet
+ca7bd4185fba5f24 font  # 128x256 text sheet
+c17012596db7c666 font  # 128x256 text sheet
+ff841c9b0563f9ae font  # 128x256 text sheet
+4070d90a7c56ad84 font  # 128x256 text sheet
+003e9b33b15b947f font  # 128x256 text sheet
+56f4f3b3cbe79538 font  # 128x256 text sheet
+b02429e6f64e4c79 font  # 128x256 text sheet
+d942b07b9ddf53f1 font  # 128x256 text sheet
+4520e1d2b982895f font  # 128x256 text sheet
+f5552b114824707e font  # 128x256 text sheet
+1d67b430c4964384 font  # 128x256 text sheet
+da07e5cc4f94178a font  # 128x256 Latin font
+3dfaee5764ebf85d font  # 128x256 text sheet
+ec472009965e3383 font  # 128x256 text sheet
+a91ab3eb36778272 font  # 128x256 text sheet
+06623a51204d7135 font  # 128x256 text sheet
+f2a10416b29d553e font  # 256x256 Latin font, accents
+ad5081bcec697244 font  # 128x256 text sheet
+2b253855caceff81 font  # 128x256 text sheet
+ed2826946005905e font  # 128x256 text sheet
+e6f1d667b0b6c623 font  # 128x256 text sheet
+8408d11986f3aef5 font  # 128x256 text sheet
+babfe7f3f026f889 ui    # 256x64 title logo
+52a8bc3ddd8c2ee8 ui    # 256x64 title logo (JP)
+3b1b770a69b98188 ui    # 256x32 title subtitle
+326b8346dde9809e photo # 256x64 publisher logo
+31fd42f5c1e71514 photo # 128x64 engine splash
+3b883cf0a4373ac8 ui    # 128x16 title (JP)
+b40274ca1995eda3 font  # 256x32 small Latin font

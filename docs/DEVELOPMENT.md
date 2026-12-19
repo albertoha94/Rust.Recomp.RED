@@ -1,0 +1,715 @@
+# Development log
+
+Game: Resident Evil: Degeneration for iOS 1.03.00 (`Resident_Evil__Degeneration_1.03.00_ios_2.2.1.ipa`, executable
+`residentevil`, iPhone OS 2.2.1). It is **not** a Capcom MT Framework / Bio4 engine game like RE4 or RE:VS: it was
+made with Ideaworks3D's **Airplay SDK 3.7.0beta** (later called Marmalade). Addresses below are game addresses
+(the executable's first slice).
+
+## 2026-12-02: project set up from the RE4 / ReVS recomp
+
+Started from `Rust.Recomp.ReVS` 0.3.2 by way of the RE4 port (`File/RE4-iOS-HANDOFF.md`, copied to
+`docs/HANDOFF-FROM-REVS.md`). Tools renamed `red-*`, env vars `RED_*`.
+
+### How an Airplay game is laid out
+
+- The Mach-O is a small Objective-C **loader** (symbols kept: `s3e*_platform`, `-[S3EViewController ...]`,
+  `_s3eStackSwitchCallS3EFuncR12`, `_RunOnMainThread`, ...) plus the game itself, linked by RVCT as one blob:
+  `_g_s3e_code` at 0x35600. Game code runs to about 0x114150, its read-only tables (vtables, constants) to about
+  0x134740, its data to 0x21da84, where the loader's own ARM code starts.
+- The blob has no symbols. Game code calls the loader (and so the OS) through import thunks that put the target
+  in `ip` and call `_s3eStackSwitchCallS3EFuncR12` (0x291ac).
+- Code fingerprint (first slice `__text`, FNV-1a 64): `78fd5c88ea91ca8a` (`red-analyze check`).
+- Data files: `main.dz` (a DTRZ archive) and `data-gles1/...` group files, read through Airplay's own file layer.
+
+### Analyzer (function discovery) for RVCT code
+
+RVCT mixes ARM and Thumb functions freely, puts tiny virtual functions after literal pools and calls helpers in
+the middle of others. Rules added (`tools/red-analyze/src/main.rs`, `code.rs`, `data.rs`):
+
+1. **Read-only table scan** of the blob: an odd word pointing into Thumb code, or a 4-aligned one into ARM code, is
+   a function start when it sits on a boundary (after an end, padding or a literal pool). Tiny leaves (`bx lr`, one
+   instruction + `bx lr`) are accepted in either mode. The scan repeats until it finds nothing new (each start
+   narrows the ranges the next round judges by: type-name getters `adr r0; bx lr` followed by their string).
+2. **RVCT static-constructor table** (`ldr r4; add r4,pc; ldr r5; add r5,pc`): self-relative offsets.
+3. **Thumb push prologue** with up to three set-up instructions before the push (`ldr` literal, `mov` hi, `movs`
+   imm), longest first. (`movs rd, rm` set-up was tried and dropped: it made bogus starts in ARM division helpers.)
+4. **Mixed-mode factory functions** (`mov r0,#size; push {r4,lr}; bl alloc; ...`) alternate ARM and Thumb: a Thumb
+   push right after an ARM function's end, and an ARM `<insn>; push {..lr}` right after a Thumb end (or its padding
+   halfword), are starts.
+5. **Tail calls into the middle of a function split it** (RVCT's division helpers share tails), on instruction
+   boundaries only. Switch cases that land past the end of the piece holding the switch split the same way.
+6. A Thumb conditional branch leaving its function is a tail call. Starts inside the blob's data are dropped.
+7. **`__ARM_common_switch8`** (0x104f58), called by Thumb `blx` with a byte table after the call: decoded as a
+   switch (`thumb_switch8_call`), translated to a C `switch` on r3.
+8. `bx rN` Thumb returns: walk back over `add sp` / ALU instructions to the `pop` that loaded rN.
+
+Result: 17,078 game functions translated of 17,156 found (95.9 % of the code bytes; the rest is mostly data decoded
+as code: NEON / coprocessor / `udf`), libgcc and libstdc++ 2,590 / 2,592.
+
+### Translator fixes
+
+- **Computed jump `add pc, pc, rM, lsl #k` with no table.** It matched the `addls pc, pc, rX, lsl #2` jump-table
+  form first and became an empty `switch`, so RVCT's 64-bit division (`__aeabi_uldivmod`, 0x357a4, an unrolled
+  loop entered this way) always ran all 8 steps: every 64-bit divide was wrong (2^32 / 3 gave 0x2aaaaaaaa). The
+  projection matrix is built with it: the far plane came out 32 times too big and **every frame was black**. Now an
+  always-executed `add pc` with no table of `b` after it is the computed jump (`switch (r << k)` over the
+  function's own instructions). `RED_FNTEST=3570c:0,14,fff40000,ffffffff` runs one function on given registers.
+- **MSVC miscompile**: after a 64-bit value was truncated to 32 bits, a following `switch` indexed its jump table
+  with the full 64-bit register. `rc_add` (rc_cpu.h) now works in 32 bits only.
+- `fldmx` / `fstmx` with an odd word count; out-of-function switch cases call the next piece.
+
+### Runner (Airplay loader and OS)
+
+- `airplay.rs`: the stack-switch layer is native. `_s3eStackSwitchIsEnabled` → 0, `IsSwapDisabled` → 1, and the
+  bridge 0x291ac copies the 8 stack arguments and calls the target on the same stack (the loader's own version
+  pushed 9 registers first, so stack arguments were off: glTexImage2D got a bogus border).
+- `audioqueue.rs`: AudioQueue output (Airplay's sound and music: 16 kHz mono 16-bit), mixed into the SDL output.
+  `RED_NO_AUDIOQUEUE=1` turns it off.
+- Fixed-point GL entry points (`gl*x`), `exit`, `CFRunLoop*`.
+- **Reference counting for the game's own classes**: `release` to zero sends `dealloc` to instances of classes the
+  game defines. Airplay's movie controller (`S3EViewController`) unlinks itself from the list
+  `s3eVideoIsPlaying` reads only in `dealloc`; without it the game waited for the (skipped) intro movie forever.
+- `presentRenderbuffer:` yields to the main thread (window events, `--frames`): Airplay's game thread draws in a
+  loop of its own.
+- **Built-in upscaling runs on its own thread** and the result is uploaded at the next draw. Done inline (30 ms per
+  text sheet), four or more stalls while the game loaded left every later frame black (a single stall of the same
+  length after a frame does not; the cause inside the game is not known).
+- Crash report on Windows (vectored exception handler: module offset, data address, stack limits, last OS call).
+- Debug switches added: `RED_FSLOG`, `RED_CALLLOG=N`, `RED_FNTEST`, `RED_UPSCALE_ONLY`, `RED_STALL=F:MS`,
+  `RED_GLDEBUG` now also reads fixed-point vertices and prints the matrices.
+
+### Build speed
+
+`tools/red-run/build.rs` compiles the generated C on all cores (one static library per file, linked whole-archive):
+a C rebuild went from about 8 minutes to 46 s.
+
+### State at the end of 2026-12-02
+
+Boots through the Airplay splash, the attract demo (3D airport), the title menu, the difficulty menu, the story
+text, the first cutscene, the radio screen and into gameplay; the player walks, turns, aims, shoots and uses the
+knife from keyboard and controller. See `STATUS.md`.
+
+## 2026-12-05: third person shooter controls and the port's UI (RE4 / ReVS handoffs)
+
+### Gameplay and screen signals (no HUD pictures)
+
+The touch HUD will be hidden later, so the port never reads it to know the game's state. Instead a few game
+functions are hooked (`main.rs` `add_hook` sets bit 2 in the coverage table; `rc_trace` calls
+`gamestate::on_enter`), and the presented frame each last ran in says what is up:
+
+| Signal | Function | Runs |
+|---|---|---|
+| gameplay | 0x86d14 | every step of gameplay (not menus, phone, cutscenes, radio, attract demo) |
+| not aiming | 0xe4b00 | every gameplay step except while aiming |
+| title / difficulty / story / radio | 0xaee70 / 0xbced0 / 0xf72ec / 0x9a76c | every step of that screen (0x9a76c also on the phone) |
+| options / extras / phone | 0xa8838 / 0xa08c8 / 0xa8a50 | every step of that screen |
+| phone pages: map / items / log + key items / options | 0xdf6d4 / 0xd3a38 / 0x7b0b4 / 0xf55be | once, as the page opens (the handlers that run every step: 2026-12-16, last section) |
+
+**Finding a screen's function**: run to the screen with `--coverage=F --coverage-at=A,B` (window A..B on the
+screen), subtract the windows of other screens and of gameplay (a set difference of the address lists), then run
+the candidates with `RED_TRACE_FN=... RED_TRACE_SPANS=1 RED_TRACE_MAX=0` and keep one whose span covers the
+screen exactly (and ends when you go back). Note the attract demo runs player code, so gameplay must be diffed
+against it too. Taps for that: title after the demo (tap at 1200 dismisses the demo, 1500 hits the menu).
+
+### The random black screen
+
+About half the runs drew nothing but the port's UI. `RED_RBCHECK` showed the game's renderbuffer itself black;
+`RED_GLSTATE` showed the depth buffer as 24 bits in black runs and 16 in good ones: the game was drawing into the
+window's framebuffer, not its FBO. RE:D binds its FBO once at start and never again; `present_pixels` (the CG
+splash's software frames) bound framebuffer 0 and did not restore it. A software frame after that one bind
+(timing) lost the game's binding for good. Now saved and restored (and the 2D texture binding). This is also
+what the old "stalls during loading → black" note saw.
+
+### The port's UI
+
+`palette.rs` (all colours, picked from RE:D's teal phone / radio frames), `systext.rs` (Arial via GDI for
+labels), `screens.rs` (per-screen button tables, back / next / page buttons), `actions.rs` (actions bar, bottom
+left right of the game's own round back icon, x 52), `notice.rs` (scheme notice and icon), `controls.rs`
+(controls picture, F1 / View). Mouse: `window.rs` relative mode in gameplay (`set_relative`), the system cursor
+hidden in menus (the port's pointer instead).
+
+## 2026-12-12: controls review carried out (decisions in `DESIGN-CONTROLS.md`)
+
+The designer's review (`design/improvements-2026-12-12.md`, mocks in `build/review-2026-12-12/mocks`) and the
+user's four decisions (rail in the left gutter; knife toggle that never slashes; F1 picture without pause; the
+scheme notice always top left, the radio's skip icon kept), built in this order: focus and capture, layout,
+menus, the port's UI, the HUD, mouse aim, docs.
+
+### Hidden test runs
+
+`--hidden` (or `RED_HIDDEN=1`): the SDL window is created hidden, never full screen, and the mouse is never
+captured, warped or hidden (`window.rs` logs "mouse would be captured / let go" under `RED_INPUTLOG`). Screenshots
+and frames work as usual. Every scripted run uses it with `--mute`.
+
+### Drawing-only HUD filter (`hud.rs`)
+
+`glVertexPointer` / `glTexCoordPointer` are recorded; `glDrawArrays` / `glDrawElements` (client-side indices)
+ask `hud::filter` first, which can skip the draw or redraw only some of its triangles:
+
+- the pad: textures by hash (`textures.rs`: ring 0x6bc6fcb755bc6a7c, centre 0x754013118359aef2, the glowing
+  up / down / left / right arcs 0xbaadcbdd273bc18b, a 64 x 64 PVRTC glow), skipped in gameplay only where the
+  pad sits (centre x < 170, y > 150): Airplay draws its 2D HUD through a perspective projection as well, so
+  "orthographic" can't tell HUD from scene;
+- the HUD icon sheet 0x93334f7e46ba0015 (512 x 256, 8 x 4 cells of 64): per triangle, the cell from the centre's
+  texture coordinates and the place from the centre's position through modelview x projection → NDC →
+  landscape (rotation aware). **Airplay's SHORT texture coordinates are 12-bit fixed point** (4096 = 1.0,
+  IW_GEOM_ONE), not pixels and not 0..1: dividing by the texture size gave nonsense cells. Cells (col, row):
+  walk (0,3), aim (5,3), fire (2,2), knife (3,0), phone (7,3), back X (7,2), skip >> (6,0), "?" (2,3).
+  Gameplay hides the four button cells at x > 390 (not all icons there: the phone's zoom + / - pass through
+  that place for ~8 frames); menus hide the X at x < 60, y > 260.
+
+State never comes from this: `gamestate.rs` sets the mode, the filter only draws.
+
+### Screen signals added
+
+Found as before (coverage diff, then `RED_TRACE_SPANS`):
+
+| Screen | Function | Note |
+|---|---|---|
+| Settings | 0x9db26 | 0xa1710, 0xaf52c, 0xd1b28, 0x10aaec, 0x10ab54, 0x112b50 span it too |
+| Language | 0xaece4 | |
+| About | 0x99288 | no buttons, back only |
+
+### Mouse aim by distance: the game's angles
+
+Memory dumps (`--dump=F1,F2,...`) while aiming with turns right, right, left, then a pitch, searched for words
+that move with the turn (a small Python diff of the dumps): Leon's matrix (object `*(0x237d0c)`, rows at
++0x88) is rebuilt every frame, so writing it does nothing; the angle it comes from is
+`*(0x239c94) + 0x1fc`, an Airplay angle (4096 a turn: 3387 = 297.7 degrees matched the matrix's atan2). The
+aim's pitch is `*(0x239854) + 0x56c`: 0 level, holding up goes to -512 (45 degrees) at ~4.6 a frame and stops
+there; letting go of the aim sets 0. Both objects start with 0x11fd6c (one class). Writing either takes at once
+and stays (yaw +512 turned Leon 45 degrees; pitch -200 raised the gun). `aim.rs` adds 2 units per landscape point
+of mouse motion, keeps the fraction, clamps the pitch, and falls back to the old speed tilt if the class word
+doesn't match. Checked: 200 px slow (100 frames) and 200 px fast (10 frames) both turned exactly 200 units;
+150 px up raised 150. The game's Invert / aim speed options don't apply to the mouse (not found).
+
+### Controls art for five devices
+
+`tools/controls-art/`: RE4's generators (lib2, ps_ns, ps7, grp, d3, kbd2) and the recorder (`conv_rec.py`)
+copied; `gen_red.py svg DIR` writes the five pictures as SVG (byte-identical to the approved mock's
+`assets/ctl_*.svg`), `gen_red.py rs FILE` the Rust tables in `controls_art.rs` (polygons triangulated at build,
+with a test that every label stays inside 40..440). Device by USB ids (Sony 054c → PS5, Nintendo 057e →
+Switch, Valve 28de:1205 → Deck, else Xbox), `RED_DEVICE` forces one. SDL2 already gives Switch pads their
+printed letters (A = A), so no face-letter swap.
+
+### Still open
+
+Greyed title entries from game code (the title's object is a tree of UI elements, `this` of 0xaee70 =
+0x404bcdb8 on a fresh home; the saves' bytes don't show a plain "empty" mark); Settings sliders by Left /
+Right (done 2026-12-15, below); Language starting on the current language; the quit dialog's sounds; item scrolling past two rows
+untested (STATUS.md, issues 9 to 11).
+
+## 2026-12-13: Interact (the game's action icon), greyed menu entries
+
+### Doors: the action icon was never pressed
+
+The user could not open a door. RE:D does have a context action (the 2026-12-05 "no context action" was wrong):
+near a door, ladder, raised edge or window the game draws its action icon (door: texture 0x2f40e92f67708114) at
+landscape (435, 194), the aim button's place, and a touch there does it; nothing in the port touched it there
+outside aiming. Found by a coverage diff (`--coverage-at`) between walking up to the door and away: 9 functions
+ran only while the icon was up, all ending as Leon left; 0xcb910 is state 3 of the HUD action-button state
+machine 0xcb8ca and reads the action object `*(0x238d48)+0x60` (type via +0x14). `gamestate::action` = 0xcb910
+ran in the last 3 steps. E / controller A (Cross on PS5) tap (435, 192) then, unless aiming or knife out; the
+prompt is drawn under the game's icon (435, 222). Hidden runs (scratch homes): the first double door ("locked
+from the other side", the game's own answer), the ladder right of the start (climbed), the hatch upstairs
+(dropped down), the window on 1F (Leon jumped through into the next corridor). Script pitfall: a key held across
+a cutscene or climb is stale, release and press W again.
+
+Aim blocked at the icon (the user's decision, same day): the tester climbed the ladder by holding aim, since
+aim taps the same spot. While `gamestate::action` is true an aim press sends no tap (`aim_wait`, it aims when the
+icon goes) and the fire hold there is released. Hidden run (ladder script): right mouse held 5710-5800 at the
+ladder, "aim held back", no climb, the icon stayed; E at 5850 climbed (screenshots); aim at 4401 / 5610 away
+from it worked.
+
+### Greyed entries
+
+The title's setup (in 0xaee70) enables CONTINUE by 0x8b53e and LOAD GAME by 0x8b876 || 0x8b7d2 (the save
+manager `*(0x238d18)`, 0x94-byte records); Extras (0xa08c8) Mercenary by byte +0x319, High scores by +0x2fc /
++0x30c; Options (0xa8918) Delete Save Data by the LOAD GAME check. `screens::refresh` reads them each pass and
+`Btn::when` marks the rows. Tested: a copy of the fresh home (box on NEW GAME, LOAD GAME / Mercenary / High
+scores skipped) and a save record poked used after the title opened, then Options and back (the game whitened
+CONTINUE / LOAD GAME, the box started on CONTINUE). No real progress save exists on this PC (build/home's two
+saves are the same as the fresh one's: options only).
+
+### Menu sounds: the game's own list sounds
+
+The game's music is a sample-based tracker in its own mixer (s3eSound channel callback 0x88f90 → 0x88cd8, state
+at 0x238dac, 0x24-byte voices); only one s3eSound channel is ever played (frame ~369), so audio logs can't tell
+effects apart. Tracing play calls around the aim and a shot found the effects call: 0xa5160(manager
+`*(0x238d40)`, name hash, 0, 0) → 0xa4e9c (look the sound up) → 0xa50ea (play). The hash is 0x46244: djb2
+(5381, x33) of the lowercased name. Listing its callers with the names they hash: phonebuzz (0xc0e34),
+guncock, noammo, suspend, zombiemoan, and 0xa6bb0 / 0xa6bcc, which play a list's sounds at +0x24 / +0x20.
+They are called only by 0xa6cae, the game's own list step (+1 / -1, with wrap), and 0xa6d40 sets them to
+ui_highlight (moved) and ui_dud (can't move) for every list; the title and Options lists hold 0x17817eba /
+0x206c741f. ui_select and ui_back are used by in-game menus (0xd253c, 0xdc548). A title tap plays nothing (its
+buttons have no sound), which is why the first coverage diffs found no sound call.
+
+`sound.rs` queues a name and plays it on the game thread at the entry of 0xa5428 (the sound manager's per-step
+update, every step from the title on), through `guest_call`, as the game's own call does. Checked (hidden runs,
+`RED_TRACE_FN=0xa5160,0xa50ea`): every port move called 0xa5160 with 0x17817eba and 0xa50ea got sound object
+0x40682658; Up at the top: ui_dud (0x40682730); quit dialog Left / Right: ui_highlight; No: ui_back
+(0x406826e8); Yes: ui_select (0x406826a0), then the window closed after the fade.
+
+### Still open
+
+The Load Game screen's and High Scores' greyed rows (no tables); an unlocked door not yet opened in a
+test run (the action fires, see above); the empty ring during the aiming tutorial.
+
+## 2026-12-13: the centred interact prompt (mock 7)
+
+Which action the game offers: the action object `*(0x238d48)+0x60` (named in the first notes) is 0 for the
+door, ladder, hatch, window and grab; 0xcb910 then takes its other path, 0xfd418(player `*(*(0x238d20)+0x1c)`,
+&id, &aux, &flag, &extra), and its icon setter 0xcba18 never runs in this HUD mode (byte `*(0x238d68)+0xc` set).
+The icons are separate HUD elements, each tagged with an id at +0x14; 0xda928 (one call per element per step)
+asks 0xfd418 and shows the element whose tag matches. The id is the djb2 hash of a text id: 0xfd418 itself
+returns ID_Ingame_ShakeOff (grab), ID_Ingame_Kick, ID_Ingame_Use or asks the object in reach (virtual +0x60).
+`action.rs` makes the same call on the game thread at the entry of 0xa5428 (per-step sound update; scratch
+words below sp, the fifth argument at [sp]) while `gamestate::action` is up. Logged ids (RED_INPUTLOG "action
+id"): door 0x10db9433 ID_Ingame_Open, ladder 0xd37915cd ID_Ingame_ClimbUp, hatch 0x76c0b0f5 ID_Ingame_JumpDown,
+window 0x1ec0c9be ID_Ingame_JumpThrough, a pickup 0x10de1306 ID_Ingame_Take, grab 0xc0043f28 ID_Ingame_ShakeOff
+(ClimbUp / JumpDown / Take are not plain strings in memory: found by hashing candidate names). Cells: the
+icon-sheet cell the game drew at (435, 194) with each id (RED_HUDLOG). `interact.rs` draws the mock (new
+`Ui::Ring` for the glow and the pulse); hud.rs hides the game's icon cell and glow texture 0x2f40e92f67708114 at
+that spot while it is up.
+
+### Mock 7 glitches (tester, after3)
+
+Reproduced frame by frame (hidden run, `--shots` every frame) and fixed:
+1. The game's right-edge icon showed at full strength for 2 frames (5704-5705) before the port hid it: hiding
+   waited for `gamestate::action`, which lags the game's draw. Now hud.rs hides, in gameplay, every icon-sheet cell
+   and the glow texture at the action spot (395-475, 154-234) from their first frame: only action icons and the
+   (hidden) aim / fire buttons are ever drawn there (RED_HUDLOG). After: no edge icon in 5702-5707; the prompt fades
+   in from 5706. (The aim tutorial's ring at that spot goes too: it was an empty ring, STATUS issue 13.)
+2. Fade-out: once the game stops naming the action, 0xfd418 returns no id while the signal still holds for a few
+   frames; the prompt switched to the no-label look ("Clin[E]"). Now no id = not offered, so it fades out as it
+   was ("Climb [E]" in 5725-5732).
+3. The first gameplay frame after a radio / story screen showed the pad, aim, knife and the radio rail (6436-6437):
+   the HUD mode and the port UI came from the input pass, which had not seen gameplay yet. Now
+   `gamestate::gameplay_now` (the player update ran during this frame) makes hud.rs hide in gameplay mode, and
+   gfx.rs skips a menu-built port UI (`ui_gameplay` false) on such a frame. After: 6435, the first gameplay frame,
+   shows neither (and no port prompts for that one frame).
+The prompt still ended abruptly when the action started a climb or cutscene (gameplay ends): fixed 2026-12-14, below.
+
+## 2026-12-14: the interact prompt under the game's in-level message
+
+The locked double door's message ("The door appears to be locked from the other side. It won't budge.") is a
+banner low on the screen, drawn over the centred prompt (tester, after3 04c). Found by a coverage diff
+(`--coverage-at=4980,5008,5040,5100`, doorE script: E at 5010): functions that ran in both message windows and
+not in the prompt-only window were exactly one, 0xa974c. Read in the recompiled C: a message object `m` keeps its
+state at `m + 0xa0`: byte +4 (`m + 0xa4`) shown, +5 timed, word +8 (`m + 0xa8`) the timer in ms, byte +0xc a HUD
+state copy (0xa774c of `*(0x238d48)`; a change closes it). 0xa9728(m, ms) opens (from 0xa98fe, an event
+handler, with 0xbb8 = 3000 ms for the door; also from 0xa94cc), 0xa96fc steps it if shown by calling 0xa974c,
+which counts down and calls 0xa970c (close: clears +4 / +5). `RED_TRACE_FN=0xa9728,0xa970c`: open in the step of
+frame 5011, first message frame 5012; close in the step of 5191, last message frame 5191. A second E at 5100
+tapped the icon and the game opened the message again (timer restarted, closed at 5283): no close-on-tap.
+
+`gamestate::message_up(frame)`: 0xa9728 ran during this presented frame, or 0xa974c ran in the last 3 and
+`m + 0xa4` is still set (`m` = r0 of the last call; `gamestate::on_enter` now gets r0). Since gfx.rs `present`
+runs at the end of the game's step, reading it there is exact: `Gfx.ui_prompt` marks the prompt's shapes in the
+gameplay UI and present drops them while the message is up (input.rs lags, so the first message frames would
+otherwise still show it). input.rs passes it to `interact::Fade::frame(.., hidden, ..)`, which drops the prompt
+at once and fades it in afresh after the close. Checked every frame (`build/review-2026-12-12/after4/`): 5012 to
+5191 no prompt, 5192 none, fade in 5193-5204; E and Xbox A during the message behave as before.
+
+## 2026-12-14: the prompt fades out after E (climb, drop, jump)
+
+Reproduced every frame (`build/review-2026-12-12/after5/`, old exe, ladder): E in the pass of 5106, the prompt stayed
+at full strength until 5109, faded 5110-5113 and was gone at 5114 at half strength. Two causes, both from the log:
+1. The game keeps offering the same action for ~5 frames after the tap (0xcb910 runs, 0xfd418 still names
+   ClimbUp), so the fade-out only began when the id went to 0.
+2. The player's update 0x86d14 (`gamestate` GAMEPLAY) stops while Leon climbs / drops / jumps;
+   5 frames later (`in_gameplay`) input.rs switched to `menu()`, which reset `INTERACT` (`Fade::new()`) and built
+   a UI without the prompt: the cut. Same for the hatch (E 5541, out 5549) and the window (E 6245, out 6251).
+Fix (input.rs): E / A on a non-urgent action sets `State.used` (id, frame); while the game still offers that same
+id the prompt counts as not offered, so it fades out from the press. Cleared when the offer ends or changes, the
+in-level message opens (the locked door: the prompt returns when it closes) or after 30 frames still offered
+(nothing happened). Not for the grab (Struggle is pressed again and again). `menu()` no longer resets the fade on
+an unknown screen (`gamestate::screen` None: the climb, the drop, the jump, a cutscene): it runs
+`Fade::frame(.., None, ..)` so the prompt finishes its 0.2 s fade as it was (label, cell, key), and sets
+`Gfx.ui_prompt` for it; on a known screen (phone, radio, story, title...) the fade is reset at once. gfx.rs drops
+the prompt's shapes at draw time also when a known screen's function ran this frame and the player's did not
+(`gamestate::screen_now`): the phone's first frames no longer show it before the input pass has left gameplay.
+The quit dialog and its last frame set `ui_prompt` to empty. The hud mode is unchanged (Mode::None out of gameplay;
+the game's own icon stops drawing before then). After: ladder fade 5107-5116, hatch 5542-5551, window 6246-6255,
+label fixed, nothing after; the locked door message still cuts it (5012) and it fades in after the close; Tab
+cuts it on the phone's first frame. A cutscene started by an action was not reached on these routes: it would
+get the same fade (unknown screen), a story page would cut it.
+
+## 2026-12-14: no interact prompt under the controls picture (F1)
+
+The F1 picture dims the running game (INK 60 %) and the game keeps offering its action, so the centred prompt
+showed faintly through it. Both are port UI built in the same input pass (`gameplay_ui`), and F1 is toggled in
+`gameplay` before it, so no game signal and no draw-time check is needed: `controls::shown()` (asked to show, not
+the fade) is passed with the in-level message as `hidden` to `interact::Fade::frame`, which drops the prompt at
+once and fades it in afresh when the picture is closed. Leaving gameplay closes the picture (`controls::hide`), so
+`menu()` is unaffected. Checked every frame at the ladder (`build/review-2026-12-12/after6/`, glow.py): F1 in the
+pass of 5081, 5081 full prompt (glow 49.5), 5082 the picture's first frame and no prompt (9.7, the scene), none
+to 5141; F1 again in the pass of 5141, fade in 5142-5152 (10.8 > 13.7 > 18.7 > 26.5 > 37.0 > 49.6) under the
+picture fading out. The ladder's fade-out after E rechecked with the final exe. Other port overlays over gameplay:
+the scheme notice (top-left, clear of the prompt) and nothing else (`Gfx.badges` is never set; the quit dialog
+is title-only and already empties `ui_prompt`).
+
+## 2026-12-14: E / A do nothing under the controls picture (F1)
+
+Reported by the user: with the F1 picture up at the ladder, E climbed; leaving gameplay then closed the picture
+(`controls::hide` on the mode change). The interact press went through `pressed("interact")` with no check of the
+picture. Fix (input.rs `interact_press`): the press is still tracked every pass (so `State.was` knows it is held)
+but counts only when `controls::shown()` is false; under the picture it logs "interact ignored (controls
+picture)" and does nothing else (no tap, no `State.used`, no sound). Because the edge tracking keeps running, a
+press held through F1's close does not act until it is let go and pressed again. The grab's Struggle (the same
+button, urgent action) is ignored too: its prompt is hidden under the picture as well. Nothing else changed under
+F1: move, aim (and its dud at an action icon), fire / slash, knife, phone, Esc / B (close the picture), focus loss.
+Unit test `interact_ignored_under_the_controls_picture` (keys and pad, held through the close, fresh press).
+
+Checked every frame at the ladder (`build/review-2026-12-12/after7/`, RED_INPUTLOG, glow.py), keyboard and Xbox pad
+(RED_DEVICE=xbox, Pad:back / Pad:a): F1 at 5081, E / A at 5101 → "interact ignored", no action id change, Leon
+stays, the picture stays to 5141; F1 at 5141 → prompt fades in 5142-5152; fresh E / A at 5201 → interact, prompt
+fades out 5202-5212, climb, out of gameplay 5207 / 5209. E held 5121-5180 across the close at 5141: nothing (prompt
+up, Leon at the ladder) until the fresh press at 5201. Not checked: a grab under F1 (no grab on this route).
+
+## 2026-12-14: knife, mouse up / down, reload, recording, Take, the Items page, saves
+
+The user's list from playing full screen with keyboard and mouse. New files: `player.rs` (knife, reload, Interact),
+`phone.rs` (Items and the pages over it), `ctl.rs` (`--control=FILE`). Evidence: `build/review-2026-12-14/fixes/`.
+
+- **Knife.** 0xe4550(P, 3) raises the knife and sets byte P+0x2ed, "slash once it is up" (firing sets the same byte).
+  After the port's knife key it is cleared each step until the player fires.
+- **Mouse up / down.** With the knife the pitch was not written at all (only with the gun up); it is now. The pitch also
+  moves the picture less than the yaw (80 units: 33 points against 48), hence `PITCH_GAIN` 1.35. The game's auto-aim
+  pulled the aim back: the mouse now sets P+0x128 = 3 (the player moved the aim), as the pad does.
+- **Reload.** The shake sends event 0x8037 → 0xe363c(P). The port calls 0xe363c while walking or with the gun up.
+- **Recording.** RE4's fix: full screen is a borderless window one pixel taller than the display, at startup and with
+  Alt+Enter.
+- **Take.** 0xc4df8 offers the object in reach each step (in its volume, about 650 units for an item, and within
+  `MaxInteractAngle` 512 = 45 degrees of its centre, 0xc4f68). The port tapped the action icon's place, which is the aim
+  button's: once the offer had ended (a step further, turned, or standing on the item) the tap raised the gun, while the
+  prompt lingered 3 frames and then faded as used. Now 0xe53c4 is called for the object itself, for an item up to
+  0.25 s after its offer, and within 450 units any facing offers it; the prompt fades as used only when it was done.
+- **Items.** Handlers: Items 0xd8c28, actions 0xd8384, Examine 0xdad20, Yes / No 0xce9b8 (fields in `phone.rs`). Touches
+  on an action row over one of the Items rows were lost (Cancel, Examine: 0 of 12), so rows are chosen by the game's own
+  calls. A touch on the upper or lower slot selects it without scrolling: the box follows (panel scroll: panel+0x96).
+- **Saves were lost at every launch.** The game writes the one of savedata1 / savedata2.i3d that doesn't exist, then
+  `remove`s the other (0x8bbe8); it reads savedata1 first (0x8bcec). `remove` was a missing OS function, so savedata1
+  stayed the empty first save, was read at every launch and then written over savedata2. `remove` added (fs.rs). A folder
+  left with both files by an older build: the older savedata1 is renamed `savedata1.i3d.old` before the game starts
+  (`put_old_save_aside`), so the latest save is read.
+
+**The take screen's hand** (setup 0xcb0bc, slot 1, shown when the item's virtual +0x4c says so): "use it now". Only
+health items have it: 0xa22b0 is true when the health is below its current maximum, or the item raises the maximum (+0x4c
+of the item, above 0) and that isn't yet `MaxPossibleHealth` (default 100). It calls the item's +0x44 (0xa21ec).
+
+**Achievements.** Manager *(0x238d64); unlock 0xf7d28(manager, name hash) → queue → 0xbcad4 adds the id to the save
+manager's list (+0x32c) and saves. Nothing is drawn. The list screen 0xd41a4 is built by the front end (0x87834) but no
+state of its dispatcher (0x871e8, 35 states) shows it. Texts: the string table at 0x237d94 (hashes +8, index +0xc).
+
+| Id | Points | Name | Condition |
+|---|---|---|---|
+| 1 | 10 | Chapter 1 Mastered | Complete Chapter 1 without dying |
+| 2 | 10 | Chapter 2 Mastered | Complete Chapter 2 without dying |
+| 3 | 10 | Chapter 3 Mastered | Complete Chapter 3 without dying |
+| 4 | 10 | Chapter 4 Mastered | Complete Chapter 4 without dying |
+| 5 | 10 | Chapter 5 Mastered | Complete Chapter 5 without dying |
+| 6 | 10 | Chapter 6 Mastered | Complete Chapter 6 without dying |
+| 7 | 10 | Chapter 7 Mastered | Complete Chapter 7 without dying |
+| 8 | 10 | Chapter 8 Mastered | Complete Chapter 8 without dying |
+| 9 | 10 | Chapter 9 Mastered | Complete Chapter 9 without dying |
+| 10 | 10 | Chapter 10 Mastered | Complete Chapter 10 without dying |
+| 11 | 10 | Chapter 11 Mastered | Complete Chapter 11 without dying |
+| 12 | 30 | Never felt better! | Max out Leon's health bar |
+| 13 | 100 | Leon $. Kennedy | Collect more than $10,000 |
+| 14 | 20 | Samurai's Edge | Max out the Handgun |
+| 15 | 30 | Sights Set On You | Max out the Rifle |
+| 16 | 50 | Make My Day, Punk | Max out the Magnum |
+| 17 | 20 | This Is Gonna Hurt | Max out the TMP |
+| 18 | 30 | Riot Act | Max out the Riot Gun |
+| 19 | 10 | Close Encounters | Max out the Shotgun |
+| 20 | 10 | Vigilante | Max out the Punisher |
+| 21 | 30 | Economy Class | Survive the Easy difficulty |
+| 22 | 50 | Business Class | Survive the Normal difficulty |
+| 23 | 70 | First Class | Survive the Professional difficulty |
+| 24 | 100 | Godspeed, Leon | Complete the game in under 45 minutes |
+| 25 | 100 | The Executioner | Kill 100+ enemies |
+| 26 | 30 | Owned 1st Tyrant | Defeat the first tyrant without dying |
+| 27 | 40 | Owned 2nd Tyrant | Defeat the second tyrant without dying |
+| 28 | 50 | Owned 3rd Tyrant | Defeat the third tyrant without dying |
+| 29 | 10 | Aim for the head! | Perform 20 headshots |
+| 30 | 30 | Expert Marksman | Perform 50 headshots |
+| 31 | 10 | Killer Combo | Attain a 9 kill combo |
+| 32 | 10 | 3 Stars Baggage | Gain a 3 Star ranking in Baggage Mercenary Mode |
+| 33 | 10 | 3 Stars Duty Free | Gain a 3 Star ranking in Duty Free Mercenary Mode |
+| 34 | 10 | 5 Stars Baggage | Gain a 5 Star ranking in Baggage Mercenary Mode |
+| 35 | 10 | 5 Stars Duty Free | Gain a 5 Star ranking in Duty Free Mercenary Mode |
+| 36 | 30 | Leon, Kleptomaniac | Collect all treasure items |
+
+## 2026-12-14 / 15: take screen, radio, pointer, mouse turn after Continue, saves by content, a missed jump
+
+The user's approved mocks (`build/review-2026-12-14/mocks`) and the tester's findings. Evidence:
+`build/review-2026-12-14/screens/`.
+
+- **Every other click was lost.** The game acts on a touch's press; when that closed a screen, gameplay was back by the
+  mouse-up, input.rs dropped the release as "in gameplay", and finger 0 stayed down for the game: the next press was no
+  new touch. Seen as "the first X click on the take screen never works". A mouse-up now always reaches `touch::mouse`.
+- **Take screen** (`take.rs`). "ConfirmPickupFrame" T, handler 0xcb258(T, msg): kind 1 opens (set-up 0xcb0bc), 2 closes, 3
+  every step. T+0xc4 = 1: "You got ..." (OK only). T+0xdc: the slots (0 OK, 1 use, 2 take, 3 leave, 4 none). 0xcb560(T,
+  choice, msg) does a choice; the port calls it. In-game frames 0xded7c: 0 HUD, 1 action, 2 pickup, 3 message, 4 tutorial,
+  5 rankings, 6 game over, 7 demo over, 8 chapter end, 9 / 10 fades, 11 case full, 12 memo, 13 subtitle. Case full ("You
+  do not have enough room", tick at (435, 275)) comes after Take and goes back to play.
+- **Mouse left / right did nothing after Continue.** `*(0x239c94)` is Leon's object after New Game only (address
+  0x40862754 both times; after Continue the global led to 0x40862924). Both angles now come from the player:
+  yaw `*(P+0x48)+0x14`, pitch `*(P+0x20)+0x554`. Re-measured on the picture: 40 / 80 / 120 units of yaw move it
+  24 / 50 / 73 points, 54 / 108 / 162 of pitch 21 / 44 / 67, so `PITCH_GAIN` is 1.5.
+- **The camera "inside Leon's head"** is the game's own: with his back to a wall the camera is pushed in, also with no aim
+  at all. Aiming 2,400 frames with the mouse, the stick or nothing: it doesn't move.
+- **Saves: which of two files.** Format (0x8b8a8): byte 1, 22 records of 825 bytes + the level name's length (11 + 10 + the
+  current one; first byte = used, name at +13), settings, scores, unlocks, then an Adler-32 of all before it and a 0.
+  `put_old_save_aside` keeps the whole one, then the one with a used record, then the newer (times under 10 s apart
+  settle nothing: savedata2). The other is renamed `.old`, `.old2`, ..., never over an existing one.
+- **Settings.** Opened from the phone, its rows are 40 high from y 68. In both, the game takes Invert Y-Axis and Mirror
+  Controls only on the value (x from about 270): Enter / A did nothing there; now they, and a click on the name, press it.
+- **Restore to Default on the title stopped the game** (halt 2 at 0x8745e; also Delete High Scores and Delete Save Data).
+  The analyzer had cut the title's screen dispatcher (Thumb, 0x871e8) at 0x873d0, halfwords that look like an ARM push.
+  Fixed in `red-analyze` (main.rs, `bogus`): once the passes find nothing new, a prologue-only start that Thumb code right before it
+  jumps into is dropped. Two functions changed (0x871e8, 0xf2600), no other. Run `functions` and `recompile` again after
+  updating. These questions have a table now (`screens::CONFIRM`, 0xa85a8), starting on No.
+- **Hidden runs open no controller** unless `--controller=N` is given (the user's pad played the tester's runs).
+- `reload` is logged only when the gun reloads (what 0xe363c checks: 0x78488, 0x7842a).
+- **Controls picture, lines** (2026-12-15): Reload's line ended at Interact's glyph on every pad, as if both were one button.
+  Reload now has its own line from the left face button, Aim and Knife one each, and on the Deck the knife's row is above
+  the aim's, Reload's above Interact's. `crossings` skipped lines of one group and glyphs; `touching` checks those.
+
+## 2026-12-15: the Items arrows, the Settings sliders, Use on a real pickup
+
+From the tester's second round (`build/review-2026-12-14/tester2/`). Evidence: `build/review-2026-12-14/screens/`.
+
+- **Items arrows.** The arrows at (66, 63) and (66, 204) are only pictures in the game. The list's rows scrolled out of
+  sight still take touches over and under the three slots, so a click on the up arrow selected a hidden row (the fourth
+  item in the middle: row 1, two above) without scrolling; the detail changed and the port's box was clamped to the slot
+  above. The arrows now move the selection by the same step as Up / Down (0xa6c32 / 0xa6c64 with the scroll flag), again
+  while held; no other click in those strips reaches the list. The game's own lower arrow stays drawn on the last item
+  (0xd90ea compares with the list's 19 elements, not the rows filled in): not changed.
+- **Sliders** (`sliders.rs`). Binding `B`, stepped by 0x10aaec: +8 the number's address (S+0x208 music, +0x20c sound, +0x210
+  brightness, S = *(0x238d18)), +0xc / +0x10 its range, +0x18 the game's setter(new number): 0x8e2b0 sound, 0x8e474 music,
+  0x8e370 brightness. The port calls the setter; the game moves the knob and saves on leaving, as after a drag.
+- **Reaching a real herb in a test.** Poking a pickup to Leon isn't enough in another room (it isn't offered). Writing Leon's
+  node position (*(P+0x1c) + 0x38, every frame) near (-682, 1600, -1000) in the first level starts the next room's
+  cutscene; after Esc he stands in the room of a real Green Herb at (-682, 1600, -588).
+
+## 2026-12-15: "You Are Dead" (layout B), F1 without the screens' rows
+
+- **The frame.** "GameOverFrame" G, handler 0xb04a4(G, msg): message kind 1 opens, 2 closes, 3 every step; found by the
+  functions that ran only there (`cov`) and the literals after it ("gameOver", "retry", "quit"). Its buttons' ids are 4
+  "retry" and 5 "quit". Retry: 0x94bc8 (level restart; S+0x78 and S+0x98 are kept). Quit: 0x950a0(game, 0), the title. G+0xad:
+  a choice is taken now (set each step, cleared by the first). G+0xac (0xefbf8, the trial version's states): both buttons
+  do the same there (soft key text "Continue"); never seen set, not drawn differently.
+- It serves every game over: story deaths and Mercenary deaths both run it (tested), "You Have Failed" by the text table
+  (0x8015 sets the message; not seen). Demo over, chapter end and rankings are other frames (7, 8, 5).
+- The port presses the game's own button by touch, once, when G+0xad is set (`dead.rs`, input.rs `dead_screen`).
+  Held 10 frames: the game samples the touches every 3 to 4 frames, and a press of 3 was lost between two samples in some
+  runs (seen as an effect 31 frames late, through the port's own retry). The other menus' `queue_press` still holds 3.
+- **Dying quickly in a test:** from the herb's room (above) set health (S+0xa8) to 1 and wait: the zombie there hits after
+  about 800 frames. Health 0 alone doesn't kill. Mercenary: byte S+0x319 = 1 on the title opens it under Extras.
+- **F1**: `footer` is gone from gen_red.py; the regenerated table differs from the old one only by the removed lines.
+
+## 2026-12-15: F1 drawings centred
+
+- `MOVE` / `centred` in gen_red.py: one translate group per picture, after `panel` (the title stays). Margins count the labels,
+  so if a label or button changes, work the amounts out again (middle of x 40-440, y 55-311). Keep `scale(1.0000)`: the table
+  writer reads translate and scale together. The regenerated table differs only by those amounts; glyphs and icons are identical.
+
+## 2026-12-15: Load Game, Mercenary and High Scores mapped (nothing built)
+
+Pictures: `build/review-2026-12-14/menus2/`. Points are the game's 480 x 320.
+
+- **The halt.** A press on either Load Game row calls 0xd8300 (vtable slot +0xc), never translated. The new analyzer rule: a
+  word between two pointers to known starts (both Thumb, or one Thumb and one ARM) is a vtable slot, so a function (text
+  excluded: Lua's name tables). Applied 2026-12-15 (`menus2/analyzer-fix-applied.patch`; the first version took only Thumb
+  neighbours and missed 0xdafc8, the examine-inventory dialogue's slot). It adds 0x90258, 0xb9c9c, 0xc349c, 0xc3648, 0xc39b8,
+  0xd8300, 0xdafc8 and shortens 0x90254, 0xb9c38, 0xc3310, 0xc3534, 0xc398c, 0xd81cc, 0xdad20, the functions they were inside;
+  the C of every function that existed before is the same.
+- **Frontend screens** are objects O whose handler gets (O, msg): message kind 1 open, 2 close, 3 step, 4 input. vtable +0xc select
+  (O, index, element, msg), +0x10 back. O+0xc row elements, O+0x10 count, O+0x1c selected row (-1). Element: byte +0x96
+  enabled, word +0xc & 0x0808 shown, +0x24 / +0x26 x centre / y top, +0x38 / +0x3a size, +0x3c parent (0xf20f0 gives the rect).
+- **States** (0x871e8): 0 title, 1 Load Game type 0xd81cc, 2 chapters / 3 auto-saves 0xd4558, 4 Extras, 6 stage 0xce8b0, 7 weapon
+  set 0xd486c, 9 High Scores 0xbcfb8, 0x13 Mercenary scores 0xd5f78, 0x14 Story scores 0xcaf34, 0x15 a Story score 0xd4a38.
+- **Save lists**: 11 elements, unused ones hidden and disabled. The rows' parent +0x96 is the scroll, 0 to 40 x (rows - 5). The two
+  lists share the handler: class vtable 0x12a400 chapters, 0x12c594 auto-saves. A pick loads at once, nothing asked. Letting go of
+  a drag on a row picks it. A row partly scrolled out takes presses outside the list.
+- **Loading** an auto-save or a chapter left the records in memory as they were (checked to just after gameplay started).
+- **Weapon set in Spanish** uses a container with rows 66 high (tops 106, 172, 238) instead of 40: read the rects, no fixed table.
+- **Results** = in-game frame 5, handler 0xb0b50(R, msg), not a frontend screen. Buttons as on "You Are Dead": 4 retry, 5 quit. They
+  come after `MercFinishKeyDelayMS` (default 2000 ms; 121 frames measured), when the step calls 0xdc502; a press before is lost.
+- **Delete Save Data** goes straight to its Yes / No and empties both lists (0xda9d8); no per-save list was reachable.
+- **3-frame presses**: 0 of 36 missed on High Scores <-> Mercenary scores, the same as 10 frames (0 of 36).
+- Test: poke S+0x319 = 1 on the title BEFORE opening Extras (the setup only greys). A made-up save record needs the level name (+4),
+  +8 and +0x24 of a real one, or loading hangs.
+
+## 2026-12-15: Load Game, Mercenary and High Scores menus built
+
+Pictures: `build/review-2026-12-14/menus2/mock_vs_game.png`, `after/`.
+
+- **`menus.rs`** hooks the eight handlers and reads each step which rows are enabled (+0x96) and shown (+0xc & 0x0808) and where they
+  are; `screens.rs` only names the screens. A pick is done as the game's touch code does it (0xa674c, virtual +0xc, 0xfb9ac).
+- **A row's rect does not contain its parent's scroll**: on a save list subtract the s16 at panel +0x96 (the box sat 40 points a row
+  too low without it).
+- **Scrolling:** 0xa1684(panel, &{s16 x, s16 y}) moves rows and scroll bar. Writing +0x96 alone leaves the bar.
+- **Save lists take no touches**: presses in the list are the port's (`input.rs` `list_mouse`): over 6 points is a drag and scrolls,
+  less is a click. Beside the list only the round X's place reaches the game.
+- **At draw time** (`menus::box_now`) the box is dropped when the open menu isn't the one `input.rs` built the frame for, and a save
+  list's box follows the row. Every frame of each opening was measured: no wrong box.
+- **`results.rs`**: ready when 0xdca78(0) gives 0. The game's buttons stand in the dead screen's places, so `dead::press` picks them.
+  F1 only opens in play; it closes by itself when Results appears.
+- **Scripted input** `Drag:x,y0,y1` (down at F1, moved, up at F2) is new, beside `Click` and `Hover`.
+- Test: English weapon rows are at 163, 205, 245 (Spanish 139, 205, 271).
+
+## 2026-12-16: the mouse-only screens mapped (nothing built)
+
+Screen by screen in `docs/design/mouse-only-screens-2026-12-16.md`. For the engine:
+
+- **Game state manager** `*(0x238d4c)`: states are objects at `*(+8)[n]`; 0xaf8d0(manager, n) switches: 3 loading, 5 play, 7 radio,
+  8 merchant, 9 security keypad. The port takes 8 and 9 for the radio screen (0x9a76c runs there), so Esc and Enter press its
+  two buttons.
+- **Inventory** I = `*(0x238cf4)`: lists at +8 (player) and +0x18 (merchant), 74 pairs {item, state}. Item +4 name hash, +0x14 type
+  (4 weapon, 8 grenade, 0x10 ammo, 0x20 healing, 0x40 memo, 0x400 map, 0x800 case); state +0 amount, +4 owned, +5.. upgrade
+  levels. Money S+0xd4, case size S+0xd8.
+- **In-game frames** are opened by events (vtable, +4 type, +0x10 value) sent with 0xe71ec: 0x8016 demo over, 0x8028 chapter end,
+  0x8033 memo.
+- **Any level in a test**: 0x9e3a0(object) opens the chapter end; object +0x10 chapter, +0x14 level name, +0x34 hash (djb2, lower
+  case) of the spawn name. The tick then loads it ("infirmary" / "leonspawn"). A wrong spawn name stops the game (0xc5658).
+- **Frontend**: to change its screen from outside, write the pending state (root +0x28) on the game thread during a step.
+
+## 2026-12-16: the mouse-only screens built
+
+Pictures and mock comparison: `build/review-2026-12-14/mouse-only/after/index.md`.
+
+- **`round.rs`** draws and answers for every screen with the game's round buttons: each module gives a `View` (buttons, rail, box,
+  rows), read from the game at draw time, so the first frame is right. The input pass only asks (`round::ask`); the game thread does
+  it at the page's next step, and only for the opening it was asked on.
+- **`shop.rs`**: seven page handlers (menu 0xd1644, Buy 0xceb10, Sell 0xd17ec, Tune-up 0xd60e4, weapon 0xda00c, question 0xda72a,
+  message 0xda79c). $ / hand = 0xd8e74, upgrade = 0xda27c, a question's choice = virtual +0xc(page, row, choice, msg), its back =
+  +0x10. The lists hold rows that don't exist past the filled count (list +0x34): the game's lower arrow selects them, ours never.
+- **A list's scroll** is the s16 at panel +0x96 on item lists only; on the weapon page that field is something else.
+- **`keypad.rs`**: 0xd2180(K, character) types and checks, 0xd2518 clears, leave = state 5. K+0x40 = complete: everything is ignored
+  until the screen closes by itself (about 100 frames).
+- **Memo text** is centred on y 160 (four lines: 115 to 205). Memo 35 is unused: "NOT USED" in English, empty in the others.
+- **`notes.rs`**: memo (pages: 0xbfd10 / 0xbfd28) and chapter end (ready: byte R+0xc0 = 1 and `*(*(R+0x94)+0x9c)` = 0; a press
+  before is lost).
+- **Credits and the notices** are pages of `menus.rs`; the bar's entry presses the game's (hidden) X.
+- **Select stage** keeps the stage at owner (page+4) +0xa30; the box starts there when Back comes from the weapon sets.
+- **Held buttons**: what is down when one of these pages opens or closes counts only after it is let go; a right click that leaves
+  the merchant doesn't raise the gun.
+- **Merchant and keypad ran as "radio"** because the radio's function 0x9a76c runs on them too: `gamestate.rs` asks `round::screen` first.
+- Test without a merchant nearby: state object = `*(*(*(0x238d4c)+8) + 4n)` (8 merchant, 9 keypad) written to app `*(0x234b34)` +0x24.
+- Test: hidden runs go at about half pace here, so a scripted click of 8 frames can pass the 0.22 s repeat delay: use 3.
+
+## 2026-12-16: phone Log, Key Items, notes, Map; message window's OK
+
+Facts per page: `docs/design/phone-log-2026-12-16.md`; pictures: `build/review-2026-12-14/phone-log/after/index.md`.
+
+- **Every phone page has a handler that runs each step** (0xa8a50 picks it by the page number), so the 2026-12-05 line "no function runs every
+  step of one page only" was wrong. `phone.rs` `PAGES` hooks them; message kind 1 opens, 2 closes, 3 is a step. A page that closes loses
+  against the one that opens in the same frame.
+- **The box of the three lists** is placed as the frame is presented (`phone::box_now`), from the list's scroll (panel +0x96) and selected
+  row, so it stays on the row while it slides or is dragged, cut at the list's window (y 69 to 189). The row's fill is y 114 to 154 in the
+  middle slot; the Items box was 5 points too high.
+- **Log and Key Items open with no row selected**: the port selects the first at the first step.
+- **More than 19 Log entries stopped the game** (0xd3b38 fills 19 row elements without checking; the Log can have 38). `phone::fill`
+  runs in its place: entries outside a window of 19 get count 0 only while the game's own fill runs. `slide` moves the window, with
+  scroll and selection, when the selection reaches an end. Nothing is written to what the save keeps. The scroll bar shows the 19 at hand.
+- **A hook can replace a function**: `rc_trace` returning 1 skips it (r0 = result); calling it inside with `guest_call` needs a flag.
+- **`pda.rs`**: the Map's pan 0xe0b20(map, &(dx, dy)) by time (220 points / s), floors 0xe0658 / 0xe066a then 0xcef5c(page); a note's
+  pages 0xbfd10 / 0xbfd28. The game's + / - are left out by `hud.rs` (a triangle's centre is up to 10 points off the button's).
+- **Held input**: `State::all_stale` covers keys, buttons and both triggers; the left stick when the phone or its Map opens or closes.
+- **Message window** (`notes.rs`): in-game frame 3, handler 0xa95dc shared with other frames (message +0x10 = the frame's number). The tick
+  = 0xa97bc(F, event with +0x10 = 4, msg), which sends Event_MessageComplete to the level's script. Opened by Lua `DisplayAction`; the first
+  level uses it at the crank door. The full case after Take is another frame (11) and had keys already.
+- **Reading a level's script constants in a dump**: Lua strings are interned; pointers to the name's string (header 16 bytes before the
+  text) lead to the function's constant table, its neighbours are the texts and triggers.
+- Entities by name: `4CEnt` objects hold the djb2 hash of their name at +4 and their node at +0x1c (position +0x38). Tests put the player
+  beside one by writing the player's node.
+- **`main.dz` can be read**: "DTRZ", 48 files, each one LZMA chunk (flag 0x200, 13-byte `alone` header with the size, no end mark). The levels'
+  scripts are Lua 5.1 bytecode in `*_story.group.bin`: search them to see whether a feature is used at all. `DisplayTutorial` is in none;
+  `DisplayAction` (the message window) is in seven levels.
+- **"Touch the screen to resume the game"** needs `applicationWillResignActive:` or an audio interruption; the port sends neither.
+- **Two-line Log titles** are cut by the game in their row: one of 38 in English (item 53), one in Italian, none in the others.
+- The menu font's "-" is a short hyphen; `actions::keycap` draws the minus.
+
+## 2026-12-16: one press does one thing (E on Equip also turned the page)
+
+- E on Equip, Use, Discard's Yes or Cancel led back to Items and, in the same frame, turned to the Log. Presses are remembered by what they do
+  (`pressed(s, "confirm")`, `"page on"`): "page on" had never been seen down on the action list, so the E still held looked new on Items.
+- `State::presses_done` (`input.rs`), at every change of a menu's screen: keys and buttons already down before this pass do nothing until let
+  go, whatever they mean on the new screen (E, Q, Enter, Space, Esc, Tab, A, B, LB, RB, Y, Start; title and save lists too). Directions go
+  on repeating. What goes down in the very pass the screen changes counts for the new one.
+- Tab / Y over an action list still closes the whole phone: that is `s.closing`, not the held key.
+
+## 2026-12-17: quick turn, frame times, GL state kept in the layer
+
+- **Quick turn** (`quickturn.rs`, `input.rs`, `player.rs`): the game's own gesture (slide the pad down 35 of 45 points and lift) sends
+  0xbfe08(0, 12); walking turns with 0xe5ddc. The port asks for it itself on S / Down / D-pad down twice within 300 ms (press to
+  press) or a left-stick flick back (out to 0.639 within 25 degrees of straight back, back in the dead zone within 200 ms); walking
+  only, not aiming or knife out. The pad's finger now lifts at its centre: lifting it where it was turned Leon by accident (stick
+  spring-back after walking back, W straight to S). Details: `docs/design/playtest-2026-12-16.md` section B.
+- **`frametime.rs`**: end-of-run frame times (average, 1% / 0.1% lows, frames over 25 ms, the 10 worst with textures / KB read /
+  present time); `RED_FRAMETIMES=FILE` writes every frame.
+- **glGet stalls**: on NVIDIA each glGet waits for the driver thread (0.2-0.5 ms). The GLES1-on-GL2 layer asked for bindings, active
+  units and fog around every draw: 9-12 ms a frame. `gles/gles1_on_gl2.rs` now keeps them as they are set. `RED_GLCHECK=1` checks every
+  kept value against the driver (and prints a count at the end); `RED_GLNOCACHE=1` asks the driver as before. Direct `gl21::Get*`
+  calls left in `gfx.rs` / `textures.rs` run once a frame or at loads only. Keep it so: never add a glGet in a per-draw path.
+- `uikit.rs`: the Info.plist orientation is read once (it was unzipped and parsed on every call, many a frame).
+- Tried and dropped: sleeping the game thread through its 16 ms frame wait (0x89d2a): no CPU or frame-time gain.
+
+## 2026-12-17: timed circles get keys (mock B)
+
+- `qte.rs`: the cutscene manager's circle (M = *(0x238d48), K = M+0x60, direction K+0x10) gets a plate with its key on the circle's ring,
+  towards the middle: W A S D / arrows, the D-pad, the left stick (clear direction only). One press per circle, sent at the manager's
+  step 0xa7934 as 0x8af88(*(0x235abc), code); a wrong one too. Held from before the circle: counts after being let go.
+- Drawn at present from the state read at the previous present: the game draws the circle the frame after its step sets K.
+- A scene with circles (a CKeyInteract, class table 0x1217a8, in M+0x24's event list, while M+0x74 is set) has no Next / Skip rail,
+  and Enter / Esc / right click do nothing (`input.rs` `qte_scene`).
+- The same K object comes back when a scene replays: per-circle state resets when a circle appears.
+- Details and checks: `docs/design/playtest-2026-12-16.md` section A; pictures `build/review-2026-12-14/qte/after/`.
+
+## 2026-12-17: turn around and quick steps, RE4's way (mock "dodge", approved)
+
+- Keys (`input.rs` `dodge_key` / `dodge`, `player.rs` `quick_step`): walking, Shift + S or the D-pad's down turns around with one
+  press (action 12, as the quick turn); with the weapon up, Shift + W / S / A / D or the D-pad's up / down / left / right steps
+  (the game's own slide while aiming, `0xbfe08(0, 11..14)` from the step hook, handler 0xe46dc). One step per press: Shift going
+  down with a direction held, or a direction going down with Shift held; keys held from another screen don't count. With Shift
+  held W A S D don't move or turn the aim (the arrows still do), as in RE4. S S and the stick's flick still turn; the D-pad's
+  double tap is gone (each press turns now). Only in gameplay: menus, phone, map, keypad and circles never see it.
+- Checked hidden against Leon's facing (yaw at `*(P+0x48)+0x14`, forward (-sin, cos)) and on screen: 11 forward (~700 units),
+  12 back (~580), 13 left (~385), 14 right (~235: the game's right step is shorter, both in a direct call and by key).
+- The game's own limits, found and left alone: during a step the weapon-up byte (+0x124) reads 0 for ~40 frames, so a second
+  press in that time does nothing (no queue); with the knife out the step is sent but the game doesn't move (no slash either);
+  an empty clip steps normally.
+- Two presses: each sends one action (D-pad down left the old double-tap rule; Shift + S skips it), checked with 6 / 10 / 15
+  frames between: 2 sends, never 3. The game takes the second turn mid-turn and ends about one half turn round.
+- F1: `tools/controls-art/gen_red.py` with the mock's diff and `move.json` (pictures re-centred; its SVGs are byte-identical to
+  the mock's), `controls_art.rs` regenerated. Rows "Turn around", "Aiming - Dodge", "Aiming - Step fwd / back"; the old
+  "Quick turn" row is gone. Sheet: `build/review-2026-12-14/qte/after-dodge/`.
+
+## 2026-12-18: E instead of Enter, the phone icon gone, the title credit (mock `mocks-e-key`, approved)
+
+- **E / Enter**: `actions::Confirm` says which key a screen shows, and `input.rs` `confirm_keys` takes the keys from the same value,
+  so what is shown is what works. Enter where Q / E turn pages: the phone's paged screens, the save lists, the merchant's lists
+  (`round::View::confirm`, set in `shop.rs`); E everywhere else. New: E also answers "Quit game?", the chapter end, the unlock
+  notices, the keypad, the merchant's menu, questions and upgrades. One press, one screen: held presses go stale when a screen
+  changes (`presses_done`, `round::serial`); checked by holding E through every one of these.
+- **Phone icon**: `hud.rs` `phone_icon` hides cell (7,3) near the top left in every mode (the HUD is also drawn a frame or two
+  outside what counts as gameplay). The phone's page arrows in that corner are (1,3) / (4,3) and stay. The touch at (30, 30) is
+  as before. The "?" gives way to the scheme notice's icon (`notice::icon_shown`), and gfx.rs drops the "?" and its key at present
+  when a screen the port knows ran that frame: the input pass lags the draw, and the "?" showed over the phone's arrow for 4 frames.
+- **Title credit** (`credit.rs`): the game writes its two lines in one draw with its small font (256x32, `b40274ca1995eda3`), in units
+  of one picture width / height round the middle, texture 4096 = 1, clipped by glScissor to their own box. The port draws its line
+  right before that draw with the same matrices, blending and the draw's first vertex colour, scissor off, from the loaded texture;
+  the "4", which the sheet lacks, is a little picture of the port's enlarged the same way. Recognised by place (top 297, bottom 319).
+- Pictures and checks: `build/review-2026-12-14/e-key/after/`.
+
+## 2026-12-18: first release, 0.1.0
+
+- Crates 0.3.2 (RE:VS's) -> 0.1.0. README, `tools/release/notes/`, the bug form and the launcher file follow RE4's.
+- **First start of the zip stopped for minutes:** `esrgan::later` started one Real-ESRGAN per image, about 30 at once
+  at 1 GB of graphics memory each. Now one worker takes them in turn, below normal priority. Two hidden starts of a
+  fresh zip: 58 fps on average while it works; 15 images done after 45 s, 7 more in the second start.
+- Not seen before because developer builds have no `realesrgan/` next to the exe.
+- Release: push a tag `v<version>`; `.github/workflows/release.yml` builds the Windows zip and publishes it with the notes.

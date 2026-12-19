@@ -1,0 +1,147 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Resident Evil: Degeneration (Rust.Recomp.RED)",
+  "repo": "albertoha94/Rust.Recomp.RED",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your copy of the iOS game: Resident_Evil__Degeneration_1.03.00_ios_2.2.1.ipa (version 1.03.00, unedited)",
+      "role": "game",
+      "formats": [
+        {
+          "type": "file",
+          "extensions": [
+            "ipa"
+          ]
+        }
+      ],
+      "help": "The iOS app file from your own purchase. Setup checks the game's code and says so if it's another version or edited."
+    }
+  ],
+  "prepare": {
+    "program": [
+      "red-prepare.exe"
+    ],
+    "args": [
+      "--ipa={input:game}",
+      "--out={install}/game"
+    ],
+    "label": "Recompiling the game from your copy (a minute or a few)",
+    "done": [
+      "{install}/game/rc_game.dll",
+      "{install}/game/game.ipa",
+      "{install}/game/textures/upscaled.txt"
+    ],
+    "keeps_copy": true
+  },
+  "start": {
+    "program": [
+      "red-run.exe"
+    ],
+    "args": [
+      "{install}/game",
+      "--home={data}/home"
+    ]
+  },
+  "settings": [
+    {
+      "id": "scale",
+      "label": "Render Scale",
+      "help": "How many times the iPhone's 480 x 320 the game draws at. Auto picks it from your screen (1080p: 4x).",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Auto",
+          "args": []
+        },
+        {
+          "label": "1x (original)",
+          "args": [
+            "--scale=1"
+          ]
+        },
+        {
+          "label": "2x",
+          "args": [
+            "--scale=2"
+          ]
+        },
+        {
+          "label": "3x",
+          "args": [
+            "--scale=3"
+          ]
+        },
+        {
+          "label": "4x",
+          "args": [
+            "--scale=4"
+          ]
+        },
+        {
+          "label": "6x",
+          "args": [
+            "--scale=6"
+          ]
+        },
+        {
+          "label": "8x",
+          "args": [
+            "--scale=8"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "window",
+      "label": "Display Mode",
+      "help": "Alt+Enter switches between them while you play.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "Full Screen",
+          "args": []
+        },
+        {
+          "label": "Windowed",
+          "args": [
+            "--windowed"
+          ]
+        }
+      ]
+    }
+  ],
+  "folders": {
+    "game": [
+      {
+        "path": "{install}/game"
+      }
+    ],
+    "saves": [
+      {
+        "path": "{data}/home/Documents"
+      }
+    ],
+    "logs": [
+      {
+        "path": "{install}/game"
+      }
+    ]
+  },
+  "saves": [
+    "{data}/home/Documents"
+  ],
+  "exit_codes": {
+    "0": "ok",
+    "1": "The game's files are missing or were made for another version: run its setup again."
+  },
+  "system": {
+    "windows": {
+      "version": "10",
+      "graphics": {
+        "opengl": "2.1"
+      }
+    }
+  }
+}

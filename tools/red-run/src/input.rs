@@ -1,0 +1,2720 @@
+//! Keyboard, mouse and controller input for RE:D.
+//!
+//! The game is made for touch: keys and controller buttons touch the game's
+//! own HUD buttons (landscape points, 480 x 320, read from the game's
+//! screens), so they work as the buttons do. hud.rs hides those buttons'
+//! pictures (drawing only); their touch areas are what this file presses.
+//!
+//! **Gameplay** (gamestate.rs `in_gameplay`, from the game's own code): the
+//! mouse is captured (hidden, kept in the window) while the window has the
+//! focus, and aims while aiming. Losing the focus in gameplay (Alt+Tab)
+//! opens the phone, the game's pause. Third person shooter controls (the
+//! layout of every port, the user's decisions 2026-12-10 / 12-12):
+//!
+//! | Action | Keyboard / mouse | Controller | Touches |
+//! |---|---|---|---|
+//! | Move / turn (aim while aiming) | W A S D, arrows | left stick | the control pad, centre (73, 247) |
+//! | Aim (hold); the mouse aims | right mouse | LT | the crosshair (435, 192); released: the walk button (435, 112) |
+//! | Fire | left mouse while aiming, Space | RT | holds the crosshair (435, 192) |
+//! | Knife out; pressed again: put away (never slashes) | F | LB | the knife button (435, 272); away: the walk button |
+//! | Slash (knife out) | left mouse, Space | RT | the knife button |
+//! | Reload (the game's shake) | R | X (Switch: Y) | (none: player.rs) |
+//! | Phone (menu, map), open and close | Tab | Y (Switch: X), Start | the phone (30, 30) |
+//! | Controls picture | F1 (Esc, B close) | View | (port) |
+//!
+//! B does nothing in gameplay.
+//!
+//! **Menus and the other screens** (screens.rs, which screen from
+//! gamestate.rs `screen`): a selection box on the screen's buttons moved by
+//! the arrows, W A S D, the D-pad, the left stick or the mouse (repeat after
+//! 0.22 s, then every 0.055 s); E / Enter / Space / A press it (E is the key shown;
+//! where Q / E turn pages Enter is, and E only pages: `confirm_keys`); Esc / Backspace /
+//! B / right click go back; the title's back is the port's "Quit game?"
+//! dialog (keys only, never the right click; E / Enter / Space choose). Story pages, cutscenes and the
+//! radio: E / Enter / A next, Esc / Backspace / B skip. Taking an item (take.rs):
+//! E / Enter / A take, R / X (Switch: Y) use now, Esc / B leave. "You Are
+//! Dead" (dead.rs): Enter / Space / E / A retry, Esc / Backspace / right
+//! click / B quit; "Results" (results.rs) the same: Retry and Scores. Load
+//! Game's lists (menus.rs): Q / E, LB / RB jump five rows, the wheel and a
+//! drag scroll, a click chooses. The phone: Q / E (PageUp /
+//! PageDown, LB / RB) turn its pages; Tab / Y / Start close it like Esc / B;
+//! Up / Down past the item list's ends scroll it. The port's own pointer
+//! (gfx.rs draws it) replaces the OS cursor: shown when the mouse or the right
+//! stick moves, hidden by keys and the controller's other buttons, never in
+//! gameplay. An actions rail in the left
+//! gutter (actions.rs) says what does what.
+//!
+//! The game's context action (doors, ladders, hatches, windows: its action
+//! icon at the aim button's place) is E / A, with the centred prompt
+//! (interact.rs); ignored while the controls picture is up, and a press held
+//! through its close acts only once let go and pressed again. The same for
+//! Reload. (Fired empty, the gun also reloads by itself.)
+//!
+//! Keys held when gameplay starts or ends are ignored until released. So are
+//! those (not the directions) held while a menu's screen changes: one press
+//! does one thing.
+//!
+//! Scripted taps (`--tap`, `--hold`, touch.rs) and scripted input
+//! (`--key=F1-F2:NAME`: SDL key names, `Pad:a`, `Axis:lefty=-1`,
+//! `Axis:lefttrigger=1`, `MouseRight` held, `MouseRightClick`, `MouseMove:dx,dy`
+//! every frame, `Hover:x,y` (landscape points) at F1, `Click:x,y` at F1,
+//! `Drag:x,y0,y1` (pressed at F1, moved, let go at F2), `Wheel:n` at F1, `Unfocus` (focus lost F1, back at F2)) are replayed by
+//! presented frame.
+
+use crate::actions::{self, device, Act, Confirm, Device, Pad, Scheme};
+use crate::controls;
+use crate::gamestate;
+use crate::gfx::{Ui, UiFor};
+use crate::hud;
+use crate::notice;
+use crate::palette::{rgba, ACCENT, ACCENT_HI, BODY, INK, WHITE};
+use crate::screens::{Btn, Kind, Screen};
+use crate::touch;
+use crate::window::Input;
+use crate::{Cpu, Host};
+use sdl2::controller::{Axis, Button};
+use sdl2::keyboard::Scancode as K;
+use std::collections::HashSet;
+use std::sync::Mutex;
+
+/// Fingers: the control pad, the crosshair (fire), the knife, gameplay taps,
+/// menu presses.
+const STICK: usize = 2;
+const FIRE: usize = 3;
+const KNIFE: usize = 4;
+const TAP: usize = 5;
+const PRESS: usize = 6;
+/// HUD buttons (landscape points).
+const AIM_BUTTON: (f32, f32) = (435.0, 192.0);
+const WALK_BUTTON: (f32, f32) = (435.0, 112.0);
+const KNIFE_BUTTON: (f32, f32) = (435.0, 272.0);
+const PHONE_BUTTON: (f32, f32) = (30.0, 30.0);
+/// Virtual stick centre (landscape points) and the game's clamp radius.
+const STICK_CENTRE: (f32, f32) = (73.0, 247.0);
+const STICK_RADIUS: f32 = 45.0;
+/// Below this the controller stick counts as centred.
+const DEAD_ZONE: f32 = 0.25;
+/// Stick tilt from which the virtual stick is at full tilt.
+const FULL_TILT: f32 = 0.75;
+/// While aiming, an axis under this much tilt counts as 0.
+const AXIAL_DEAD: f32 = 0.3;
+/// While aiming, the most a partly tilted axis gives (a slow turn).
+const AIM_WEAK_MAX: f32 = 0.85;
+/// Menu direction repeat: first after NAV_DELAY, then every NAV_REPEAT.
+const NAV_DELAY: f64 = 0.22;
+const NAV_REPEAT: f64 = 0.055;
+/// The right stick moves the pointer this fast at full tilt (points / s).
+const POINTER_SPEED: f32 = 420.0;
+/// Gameplay: the game's "?" (HUD sheet cell 128,192) in the top left corner
+/// and its prompt (mock 2026-12-18); the game's phone icon, which was there,
+/// is hidden (hud.rs).
+const HELP_ICON: [f32; 4] = [13.0, 2.0, 38.0, 38.0];
+const HELP_CELL: [f32; 4] = [128.0, 192.0, 64.0, 64.0];
+const HELP_PROMPT_AT: (f32, f32) = (32.0, 50.0);
+/// The Interact key under the game's action icon (centre 435, 194, about 46 across).
+/// The "Quit game?" dialog (mock 3): panel, Yes, No, fade time.
+const QUIT_PANEL: [f32; 4] = [130.0, 104.0, 220.0, 108.0];
+const QUIT_YES: [f32; 4] = [148.0, 172.0, 82.0, 26.0];
+const QUIT_NO: [f32; 4] = [250.0, 172.0, 82.0, 26.0];
+const QUIT_FADE: f64 = 0.2;
+
+/// The "Quit game?" dialog on the title.
+struct Quit {
+    /// The box is on Yes.
+    yes: bool,
+    /// Open (false: fading out after No).
+    open: bool,
+    /// When it opened or started closing.
+    since: f64,
+    /// Yes was chosen: the game quits once the dialog has faded (so its
+    /// ui_select sound is heard).
+    leave: bool,
+}
+
+/// A mouse press on a save list: a click, or a drag that scrolls it.
+#[derive(Clone, Copy)]
+struct ListPress {
+    /// Where it went down (landscape points), the scroll then, the row.
+    at: (f32, f32),
+    scroll: i32,
+    row: Option<&'static str>,
+    moved: bool,
+}
+
+/// Further than this from where it went down, a press is a drag.
+const DRAG: f32 = 6.0;
+
+#[derive(Default)]
+struct State {
+    keys: HashSet<K>,
+    pad: HashSet<Button>,
+    /// Left and right sticks (-1..1, y down) and triggers (0..1).
+    stick: (f32, f32),
+    rstick: (f32, f32),
+    lt: f32,
+    rt: f32,
+    right_mouse: bool,
+    /// A right click out of gameplay: Back in menus.
+    right_click: bool,
+    /// The left mouse button is firing / slashing: it doesn't touch the screen.
+    mouse_fire: bool,
+    /// Last pass's state of each action, for presses.
+    was: HashSet<&'static str>,
+    /// Aim held (right mouse, LT): the port raised the gun.
+    aim_held: bool,
+    /// Aim pressed while the action icon was offered: it aims once the
+    /// icon has gone (if still held).
+    aim_wait: bool,
+    /// The aim was let go: lower the gun as soon as the game takes it.
+    lower: bool,
+    /// Pass of the last lowering tap (they are repeated until it is down).
+    lower_tap: u64,
+    /// The port took the knife out and it is still out: the fire controls
+    /// slash and the mouse aims.
+    knife_up: bool,
+    /// When the knife came out.
+    knife_raised: f64,
+    /// Mouse moves this pass (window units).
+    mouse_delta: (f32, f32),
+    /// The game's action icon was up on the last pass (for the log).
+    action_shown: bool,
+    /// E / A did the offered action: its id and the frame. The prompt fades
+    /// out from that press (interact.rs) while the game still offers the same
+    /// action, as it does for a few frames while the climb, drop or jump
+    /// starts (ladder: 5 frames, 2026-12-14).
+    used: Option<(u32, u64)>,
+    /// Mouse aim (aim.rs).
+    aim: crate::aim::MouseAim,
+    /// Keys / buttons held when the mode changed: ignored until released.
+    stale_keys: HashSet<K>,
+    stale_pad: HashSet<Button>,
+    /// What was down before this pass's events.
+    keys_before: HashSet<K>,
+    pad_before: HashSet<Button>,
+    /// So are a trigger and the left stick held into or out of the phone.
+    stale_lt: bool,
+    stale_rt: bool,
+    stale_stick: bool,
+    /// Quick turn (quickturn.rs): the back key's presses, the stick's way
+    /// out and back, and a turn asked for since the last gameplay pass.
+    back_taps: crate::quickturn::DoubleTap,
+    flick: crate::quickturn::Flick,
+    turn: bool,
+    /// Timed circles (qte.rs): the circle last seen, the one a press was
+    /// sent for, and whether the left stick has been back in the middle.
+    /// Turn around / quick step (RE4's way, mock 2026-12-17): Shift + W S A D
+    /// or the D-pad pressed in gameplay, as the game's action (11 forward,
+    /// 12 back, 13 left, 14 right).
+    dodge: Option<u32>,
+    qte_seen: u32,
+    qte_sent: u32,
+    qte_stick_free: bool,
+    in_game: bool,
+    /// The window doesn't have the focus: the mouse is not captured.
+    unfocused: bool,
+    /// The focus went in gameplay: open the phone (the game's pause).
+    pause: bool,
+    /// A gameplay tap in progress: finger TAP lifts at this pass count.
+    tap_up: Option<u64>,
+    passes: u64,
+    /// Menus: the screen last pass, the focused button (by name).
+    screen: Option<&'static str>,
+    focus: Option<&'static str>,
+    /// Where the mouse moved to (landscape points), not yet looked at.
+    hover: Option<(f32, f32)>,
+    /// Where the pointer is (landscape points).
+    mouse_at: Option<(f32, f32)>,
+    /// A left click out of gameplay while the quit dialog is up.
+    dialog_click: Option<(f32, f32)>,
+    /// The pointer is shown (menus): the mouse or the right stick moved it
+    /// and no key or button was pressed since.
+    cursor: bool,
+    /// The right stick moved it last, not the mouse.
+    by_stick: bool,
+    /// When it last moved.
+    moved: f64,
+    /// The capture ended (gameplay): when, and where the mouse was put. The
+    /// moves that makes are not the user's.
+    freed: Option<(f64, (f32, f32))>,
+    /// The last frame (+1) a screen allowed the pointer (0: none since play).
+    pointer_at: u64,
+    /// The take screen: its opening seen, the one a button was pressed in
+    /// and the frame. A click on it, or on the dead screen.
+    take_seen: u32,
+    take_done: Option<(u32, u64)>,
+    low_click: Option<(f32, f32)>,
+    /// "You Are Dead": its opening seen; the choice, until the game takes it.
+    dead_seen: u32,
+    dead_choice: Option<crate::dead::Act>,
+    /// Its button was pressed at this frame (again if nothing came of it in
+    /// half a second).
+    dead_pressed: Option<u64>,
+    /// "Results": its opening seen (the choice is kept as the dead screen's).
+    results_seen: u32,
+    /// The screen up is one a held key must not reach into or out of.
+    held_screen: bool,
+    /// The merchant, keypad, memo, chapter end: the page seen open.
+    round_seen: u32,
+    /// A save list: a press with the mouse on it.
+    list_press: Option<ListPress>,
+    /// How far the save list was scrolled on the last pass.
+    list_scroll: i32,
+    /// Items: where a press on the selected row went down (window units).
+    row_press: Option<(f32, f32)>,
+    /// The Items arrow held with the mouse: its way, and when it repeats.
+    arrow: Option<(i32, f64)>,
+    /// Where the port last moved the cursor (window units): the motion
+    /// event that move makes is not the user's.
+    warped: Option<(f32, f32)>,
+    /// Time of the last pass (the right stick's pointer).
+    last: f64,
+    /// Direction held and when it moves next.
+    nav_dir: (i32, i32),
+    nav_next: f64,
+    /// Finger PRESS's queued events: (frame, phase, landscape x, y).
+    taps: Vec<(u64, u32, f32, f32)>,
+    /// The device of the last input: the prompts are drawn for it.
+    scheme: Scheme,
+    quit: Option<Quit>,
+    /// Tab / Y over an item's actions: Back on each phone page until the
+    /// phone has closed. The page last pressed and the frame.
+    closing: Option<(&'static str, u64)>,
+    /// Mouse wheel notches not yet used (menus: the phone's lists).
+    wheel: i32,
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+/// Input seen, for the end-of-run report.
+#[derive(Default)]
+struct InputLog {
+    keys: u64,
+    buttons: u64,
+    lines: Vec<String>,
+}
+
+static INPUT_LOG: Mutex<InputLog> = Mutex::new(InputLog { keys: 0, buttons: 0, lines: Vec::new() });
+const INPUT_LOG_LINES: usize = 120;
+
+/// RED_INPUTLOG: the action the game offers changed (action.rs).
+pub fn log_action_id(id: u32, aux: u32, flag: u32, extra: u32) {
+    log_input(|| format!("action id {id:#010x} aux {aux:#x} flag {flag} extra {extra:#x}"));
+}
+
+/// RED_INPUTLOG: a game sound the port played (sound.rs).
+pub fn log_sound(name: &str) {
+    log_input(|| format!("sound {name}"));
+}
+
+/// RED_INPUTLOG: one line from another module.
+pub fn log_line(line: &str) {
+    log_input(|| line.to_string());
+}
+
+fn log_input(line: impl FnOnce() -> String) {
+    let mut l = INPUT_LOG.lock().unwrap();
+    let print = std::env::var_os("RED_INPUTLOG").is_some();
+    if print || l.lines.len() < INPUT_LOG_LINES {
+        let line = line();
+        if print {
+            println!("input: {line}");
+        }
+        if l.lines.len() < INPUT_LOG_LINES {
+            l.lines.push(line);
+        }
+    }
+}
+
+/// The input part of the end-of-run report.
+pub fn report() {
+    let l = INPUT_LOG.lock().unwrap();
+    println!("input: {} key presses, {} controller button presses", l.keys, l.buttons);
+    for line in &l.lines {
+        println!("  {line}");
+    }
+}
+
+/// One scripted input change.
+#[derive(Clone, Copy)]
+enum Scripted {
+    Key(K, bool),
+    Pad(Button, bool),
+    Axis(Axis, i16),
+    RightMouse(bool),
+    MouseMove(f32, f32),
+    Wheel(i32),
+    /// The mouse moved to / clicked at a landscape point.
+    Hover(f32, f32),
+    Click(f32, f32, u32),
+    Focus(bool),
+}
+
+/// Scripted input (`--key=F1-F2:NAME`), in frame order.
+static KEY_SCRIPT: Mutex<Vec<(u64, Scripted)>> = Mutex::new(Vec::new());
+
+/// Parses `--key=F1-F2:NAME`: the key (SDL name), controller button
+/// (`Pad:a`), axis (`Axis:leftx=0.8`) or right mouse button (`MouseRight`)
+/// is held from presented frame F1 to F2; `MouseMove:dx,dy` moves the mouse
+/// by (dx, dy) window units every frame F1..F2; `Wheel:n` turns the wheel n
+/// notches at F1.
+pub fn parse_keys(args: &[String]) {
+    let mut v = Vec::new();
+    for a in args {
+        let Some(r) = a.strip_prefix("--key=") else { continue };
+        let Some((frames, name)) = r.split_once(':') else { continue };
+        let Some((f1, f2)) = frames.split_once('-') else { continue };
+        let (Ok(f1), Ok(f2)) = (f1.parse::<u64>(), f2.parse::<u64>()) else { continue };
+        parse_key(&mut v, f1, f2, name);
+    }
+    v.sort_by_key(|e| e.0);
+    *KEY_SCRIPT.lock().unwrap() = v;
+}
+
+/// Adds scripted input while the game runs (ctl.rs).
+pub fn add_key(f1: u64, f2: u64, name: &str) {
+    let mut v = KEY_SCRIPT.lock().unwrap();
+    parse_key(&mut v, f1, f2, name);
+    v.sort_by_key(|e| e.0);
+}
+
+/// One scripted input: `name` from frame f1 to f2.
+fn parse_key(v: &mut Vec<(u64, Scripted)>, f1: u64, f2: u64, name: &str) {
+    let f2 = f2.max(f1 + 1);
+    if name == "MouseRight" {
+        v.push((f1, Scripted::RightMouse(true)));
+        v.push((f2, Scripted::RightMouse(false)));
+    } else if name == "MouseRightClick" {
+        v.push((f1, Scripted::RightMouse(true)));
+        v.push((f1 + 2, Scripted::RightMouse(false)));
+    } else if name == "Unfocus" {
+        v.push((f1, Scripted::Focus(false)));
+        v.push((f2, Scripted::Focus(true)));
+    } else if let Some((kind, d)) = name.split_once(':').filter(|(k, _)| *k == "Hover" || *k == "Click") {
+        match d.split_once(',').map(|(x, y)| (x.parse::<f32>(), y.parse::<f32>())) {
+            Some((Ok(x), Ok(y))) if kind == "Hover" => v.push((f1, Scripted::Hover(x, y))),
+            Some((Ok(x), Ok(y))) => {
+                v.push((f1, Scripted::Click(x, y, 0)));
+                v.push((f2.max(f1 + 3), Scripted::Click(x, y, 3)));
+            }
+            _ => println!("--key: bad point {d:?}"),
+        }
+    } else if let Some(n) = name.strip_prefix("Wheel:").and_then(|n| n.parse::<i32>().ok()) {
+        v.push((f1, Scripted::Wheel(n)));
+    } else if let Some(d) = name.strip_prefix("Drag:") {
+        let n: Vec<f32> = d.split(',').filter_map(|x| x.parse().ok()).collect();
+        if let [x, y0, y1] = n[..] {
+            let steps = (f2 - f1).saturating_sub(4).max(1);
+            v.push((f1, Scripted::Click(x, y0, 0)));
+            for i in 1..=steps {
+                v.push((f1 + i, Scripted::Click(x, y0 + (y1 - y0) * i as f32 / steps as f32, 1)));
+            }
+            v.push((f2.max(f1 + steps + 1), Scripted::Click(x, y1, 3)));
+        }
+    } else if let Some(d) = name.strip_prefix("MouseMove:") {
+        match d.split_once(',').map(|(x, y)| (x.parse::<f32>(), y.parse::<f32>())) {
+            Some((Ok(x), Ok(y))) => v.extend((f1..f2).map(|f| (f, Scripted::MouseMove(x, y)))),
+            _ => println!("--key: bad mouse move {d:?}"),
+        }
+    } else if let Some(b) = name.strip_prefix("Pad:") {
+        match Button::from_string(b) {
+            Some(b) => {
+                v.push((f1, Scripted::Pad(b, true)));
+                v.push((f2, Scripted::Pad(b, false)));
+            }
+            None => println!("--key: unknown controller button {b:?}"),
+        }
+    } else if let Some(ax) = name.strip_prefix("Axis:") {
+        let (n, val) = ax.split_once('=').unwrap_or((ax, "1"));
+        match (Axis::from_string(n), val.parse::<f32>()) {
+            (Some(axis), Ok(val)) => {
+                v.push((f1, Scripted::Axis(axis, (val.clamp(-1.0, 1.0) * 32767.0) as i16)));
+                v.push((f2, Scripted::Axis(axis, 0)));
+            }
+            _ => println!("--key: bad axis {ax:?}"),
+        }
+    } else {
+        match K::from_name(name) {
+            Some(k) => {
+                v.push((f1, Scripted::Key(k, true)));
+                v.push((f2, Scripted::Key(k, false)));
+            }
+            None => println!("--key: unknown key name {name:?}"),
+        }
+    }
+}
+
+/// Scripted input due at presented frame `frame`, as window events (so a
+/// scripted press does exactly what a real one does).
+fn due_script(h: &Host, frame: u64) -> Vec<Input> {
+    let mut ks = KEY_SCRIPT.lock().unwrap();
+    let mut out = Vec::new();
+    while let Some(&(f, e)) = ks.first() {
+        if frame < f {
+            break;
+        }
+        ks.remove(0);
+        out.push(match e {
+            Scripted::Key(k, down) => Input::Key(k, down, false),
+            Scripted::Pad(b, down) => Input::Pad(b, down),
+            Scripted::Axis(a, v) => Input::Axis(a, v),
+            Scripted::RightMouse(d) => Input::RightMouse(d),
+            Scripted::MouseMove(x, y) => Input::MouseDelta(x, y),
+            Scripted::Wheel(n) => Input::Wheel(n),
+            Scripted::Hover(x, y) => {
+                let (wx, wy) = touch::landscape_to_window(h, x, y).unwrap_or((x, y));
+                Input::Hover(wx, wy)
+            }
+            Scripted::Click(x, y, p) => {
+                let (wx, wy) = touch::landscape_to_window(h, x, y).unwrap_or((x, y));
+                Input::Mouse(p, wx, wy)
+            }
+            Scripted::Focus(on) => Input::Focus(on),
+        });
+    }
+    out
+}
+
+fn axis(s: &mut State, a: Axis, v: i16) {
+    let f = (v as f32 / 32767.0).clamp(-1.0, 1.0);
+    match a {
+        Axis::LeftX => s.stick.0 = f,
+        Axis::LeftY => s.stick.1 = f,
+        Axis::TriggerLeft => s.lt = f,
+        Axis::TriggerRight => s.rt = f,
+        Axis::RightX => s.rstick.0 = f,
+        Axis::RightY => s.rstick.1 = f,
+    }
+}
+
+/// A stick position past the dead zone, else (0, 0).
+fn dead_zone((sx, sy): (f32, f32)) -> (f32, f32) {
+    let l = (sx * sx + sy * sy).sqrt();
+    if l < DEAD_ZONE {
+        (0.0, 0.0)
+    } else {
+        let k = l.min(1.0) / l;
+        (sx * k, sy * k)
+    }
+}
+
+/// The controller stick as a virtual stick position (-1..1 per axis; 1 = the
+/// stick's radius). Moving: scaled so FULL_TILT is the full radius. Aiming:
+/// each axis on its own (the game turns fast only when an axis is "strong"):
+/// under AXIAL_DEAD nothing, from FULL_TILT full, in between a slow turn.
+fn stick_shape(raw: (f32, f32), aiming: bool) -> (f32, f32) {
+    let (x, y) = dead_zone(raw);
+    if x == 0.0 && y == 0.0 {
+        return (0.0, 0.0);
+    }
+    if aiming {
+        let axis = |a: f32| {
+            let m = a.abs();
+            let v = if m < AXIAL_DEAD {
+                0.0
+            } else if m >= FULL_TILT {
+                1.0
+            } else {
+                AIM_WEAK_MAX * (m - AXIAL_DEAD) / (FULL_TILT - AXIAL_DEAD)
+            };
+            v.copysign(a)
+        };
+        return (axis(x), axis(y));
+    }
+    let m = (x * x + y * y).sqrt();
+    let k = ((m - DEAD_ZONE) / (FULL_TILT - DEAD_ZONE)).clamp(0.0, 1.0) / m;
+    (x * k, y * k)
+}
+
+impl State {
+    /// LT / RT held, and pressed since the mode changed.
+    fn lt_on(&self) -> bool {
+        self.lt > 0.5 && !self.stale_lt
+    }
+
+    fn rt_on(&self) -> bool {
+        self.rt > 0.5 && !self.stale_rt
+    }
+
+    /// The left stick, as if at rest while it is held from before.
+    fn left_stick(&self) -> (f32, f32) {
+        if self.stale_stick { (0.0, 0.0) } else { self.stick }
+    }
+
+    /// What is held does nothing until let go and pressed again.
+    fn all_stale(&mut self) {
+        self.stale_keys = self.keys.clone();
+        self.stale_pad = self.pad.clone();
+        self.stale_lt = self.lt > TRIGGER_OFF;
+        self.stale_rt = self.rt > TRIGGER_OFF;
+    }
+
+    /// A menu's screen changed: a press from the screen before does nothing
+    /// more on the new one, whatever the key means there (E on "Equip" also
+    /// turned the Items page it came back to, 2026-12-16). The directions go
+    /// on: they mean the same everywhere. Not for what went down in this very
+    /// pass: that is for the new screen.
+    fn presses_done(&mut self) {
+        let way = |k: &K| matches!(k, K::Up | K::Down | K::Left | K::Right | K::W | K::A | K::S | K::D);
+        let pad_way = |b: &Button| matches!(b, Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight);
+        self.stale_keys.extend(self.keys.iter().filter(|k| self.keys_before.contains(k) && !way(k)).copied());
+        self.stale_pad.extend(self.pad.iter().filter(|b| self.pad_before.contains(b) && !pad_way(b)).copied());
+    }
+}
+
+/// A trigger under this has been let go.
+const TRIGGER_OFF: f32 = 0.4;
+
+/// The walking direction (keys first, then the controller stick); aiming,
+/// the mouse's aim (aim.rs) comes before the stick.
+fn direction(s: &mut State, aiming: bool, now: f64) -> (f32, f32) {
+    // With Shift held W A S D are the step keys, not movement (the arrows
+    // still move).
+    let shift = shift_down(s);
+    let on = |a: K, b: K| (!shift && s.keys.contains(&a) && !s.stale_keys.contains(&a)) || (s.keys.contains(&b) && !s.stale_keys.contains(&b));
+    let x = on(K::D, K::Right) as i32 - on(K::A, K::Left) as i32;
+    let y = on(K::S, K::Down) as i32 - on(K::W, K::Up) as i32;
+    let mouse = s.aim.tilt(now);
+    if x != 0 || y != 0 {
+        // Keys: right on the axes at full radius (strong), diagonals too.
+        let l = ((x * x + y * y) as f32).sqrt();
+        let k = if aiming { 1.0 } else { 1.0 / l };
+        return (x as f32 * k, y as f32 * k);
+    }
+    if aiming {
+        if let Some(t) = mouse {
+            return t;
+        }
+    }
+    stick_shape(s.left_stick(), aiming)
+}
+
+/// The keys that do what Select, Next or Continue say. E with the others
+/// where it is the key shown; where Q and E turn pages it only does that.
+fn confirm_keys(shown: Confirm) -> &'static [K] {
+    match shown {
+        Confirm::E => &[K::Return, K::KpEnter, K::Space, K::E],
+        Confirm::Enter => &[K::Return, K::KpEnter, K::Space],
+    }
+}
+
+/// The game's action for Shift + this key (RE4's dodge keys).
+fn dodge_action(k: K) -> Option<u32> {
+    match k {
+        K::W => Some(11),
+        K::S => Some(12),
+        K::A => Some(13),
+        K::D => Some(14),
+        _ => None,
+    }
+}
+
+/// The step or turn a key going down asks for (before it joins `keys`):
+/// a direction with Shift held, or Shift with a direction held. Keys held
+/// from before (another screen) don't count; a second Shift adds nothing.
+fn dodge_key(s: &State, k: K) -> Option<u32> {
+    if let Some(a) = dodge_action(k) {
+        return shift_down(s).then_some(a);
+    }
+    if matches!(k, K::LShift | K::RShift) && !shift_down(s) {
+        return [K::W, K::S, K::A, K::D].into_iter().find(|d| s.keys.contains(d) && !s.stale_keys.contains(d)).and_then(dodge_action);
+    }
+    None
+}
+
+/// Shift is held (not from before a screen change).
+fn shift_down(s: &State) -> bool {
+    [K::LShift, K::RShift].iter().any(|k| s.keys.contains(k) && !s.stale_keys.contains(k))
+}
+
+/// The mouse aims: the right button holds the aim, or the knife is out.
+fn mouse_aiming(s: &State) -> bool {
+    s.right_mouse || s.knife_up
+}
+
+/// Whether an action's keys / buttons are down (not held since the mode
+/// changed).
+fn down(s: &State, keys: &[K], pad: &[Button]) -> bool {
+    keys.iter().any(|k| s.keys.contains(k) && !s.stale_keys.contains(k)) || pad.iter().any(|b| s.pad.contains(b) && !s.stale_pad.contains(b))
+}
+
+/// True on the pass an action goes down.
+fn pressed(s: &mut State, name: &'static str, is_down: bool) -> bool {
+    let was = s.was.contains(name);
+    if is_down {
+        s.was.insert(name);
+    } else {
+        s.was.remove(name);
+    }
+    is_down && !was
+}
+
+/// E / A pressed this pass, for the game: never while the controls picture
+/// (F1) is up (the user, 2026-12-14: at the ladder E climbed and the picture
+/// went), the grab's Struggle included (its prompt is hidden there too). The
+/// press is still tracked under the picture, so one held through the close
+/// does nothing until it is let go and pressed again.
+fn interact_press(s: &mut State, picture: bool) -> bool {
+    let interact = down(s, &[K::E], &[Button::A]);
+    let fresh = pressed(s, "interact", interact);
+    if fresh && picture {
+        log_input(|| "interact ignored (controls picture)".to_string());
+    }
+    fresh && !picture
+}
+
+/// Reload's button: X (the left face button; PS5 Square), on a Switch pad
+/// the printed Y (left), as in RE4 (the user's decision for every port,
+/// 2026-12-10).
+fn reload_button() -> Button {
+    if device() == Device::Switch { Button::Y } else { Button::X }
+}
+
+/// Reload pressed this pass (R, the left face button): once per press, never
+/// under the controls picture (as `interact_press`).
+fn reload_press(s: &mut State, picture: bool) -> bool {
+    let is_down = down(s, &[K::R], &[reload_button()]);
+    pressed(s, "reload", is_down) && !picture
+}
+
+/// The phone's buttons: Y (top) and Start; on a Switch pad the printed X
+/// (top) instead of Y (the user's decision for every port, 2026-12-10).
+fn phone_buttons() -> [Button; 2] {
+    if device() == Device::Switch { [Button::X, Button::Start] } else { [Button::Y, Button::Start] }
+}
+
+/// Holds, moves or lifts finger `id` at landscape point `at`.
+fn hold(h: &mut Host, c: &mut Cpu, id: usize, is_down: bool, at: (f32, f32)) {
+    match (is_down, touch::is_down(h, id)) {
+        (true, false) => touch::finger_at(h, c, id, 0, at.0, at.1),
+        (true, true) => touch::finger_at(h, c, id, 1, at.0, at.1),
+        (false, true) => {
+            let pt = h.touch.fingers.get(id).map_or((0.0, 0.0), |f| f.loc);
+            touch::finger(h, c, id, 3, pt);
+        }
+        (false, false) => {}
+    }
+}
+
+/// Taps the HUD button at `at` (finger TAP, lifted a few passes later).
+fn tap(h: &mut Host, c: &mut Cpu, s: &mut State, at: (f32, f32)) {
+    if touch::is_down(h, TAP) {
+        hold(h, c, TAP, false, at);
+    }
+    hold(h, c, TAP, true, at);
+    s.tap_up = Some(s.passes + 4);
+}
+
+/// Gameplay: the control pad and the HUD buttons.
+fn gameplay(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64, active: bool) {
+    s.passes += 1;
+    let now = h.ui.now();
+    if s.tap_up.is_some_and(|p| s.passes >= p) {
+        s.tap_up = None;
+        hold(h, c, TAP, false, (0.0, 0.0));
+    }
+    // What the game says (gamestate.rs), else what the port asked for.
+    let game_aiming = gamestate::aiming(frame);
+    let aiming = game_aiming.unwrap_or(s.aim_held || s.knife_up);
+    // Mouse aim: while aiming, the mouse's moves (landscape points).
+    let scale = h.gfx.as_ref().map_or(1.0, |g| 320.0 / g.window.picture().3.max(1.0));
+    let (mdx, mdy) = std::mem::take(&mut s.mouse_delta);
+    if active && mouse_aiming(s) {
+        s.aim.add(mdx * scale, mdy * scale, now);
+        // The game's own angles (aim.rs) once it aims; else the pad tilt.
+        if aiming {
+            s.aim.apply(h);
+        }
+    } else {
+        s.aim.reset();
+    }
+    // The mouse is captured in gameplay while the window has the focus
+    // (never while another window is in front), and stays so until a screen
+    // that waits for the player: a climb, a drop or a jump leaves gameplay
+    // for a moment, with the mouse moving.
+    if let Some(g) = h.gfx.as_mut() {
+        let was = g.window.relative();
+        let on = !s.unfocused && (active || (was && !waiting(frame)));
+        g.window.set_relative(on);
+        if was && !on {
+            let (w, hh) = g.window.size();
+            s.freed = Some((now, (w as f32 / 2.0, hh as f32 / 2.0)));
+        }
+    }
+    let (dx, dy) = if active { direction(s, s.aim_held || s.knife_up || aiming, now) } else { (0.0, 0.0) };
+    let moving = dx != 0.0 || dy != 0.0;
+    let at = (STICK_CENTRE.0 + dx * STICK_RADIUS, STICK_CENTRE.1 + dy * STICK_RADIUS);
+    // The finger goes down at the centre first (the game takes the first
+    // point as the press), then moves.
+    if moving && !touch::is_down(h, STICK) {
+        hold(h, c, STICK, true, STICK_CENTRE);
+    }
+    // It lifts at the centre: lifted where it was after a move down (the
+    // stick springing back, W straight to S), the game took a quick turn's
+    // slide (quickturn.rs). The last move now points up: no gesture.
+    if !moving && touch::is_down(h, STICK) {
+        touch::finger_at(h, c, STICK, 1, STICK_CENTRE.0, STICK_CENTRE.1);
+    }
+    hold(h, c, STICK, moving, at);
+    let turn = std::mem::take(&mut s.turn);
+    let dodge = s.dodge.take();
+    if c.halt != 0 || !active {
+        // Out of gameplay nothing stays held.
+        for id in [FIRE, KNIFE] {
+            hold(h, c, id, false, (0.0, 0.0));
+        }
+        s.aim_held = false;
+        s.aim_wait = false;
+        s.lower = false;
+        s.knife_up = false;
+        s.pause = false;
+        s.back_taps.reset();
+        s.flick.reset();
+        crate::player::draw_done();
+        return;
+    }
+    // Quick turn: walking only (weapon up, the game's slide is a quick step).
+    if turn {
+        if aiming || s.aim_held || s.knife_up {
+            log_input(|| format!("quick turn ignored (aiming), frame {frame}"));
+        } else {
+            crate::player::quick_turn();
+            log_input(|| format!("quick turn asked, frame {frame}"));
+        }
+    }
+    // Turn around (walking) and quick steps (aiming): one per press.
+    if let Some(a) = dodge {
+        if aiming || s.aim_held || s.knife_up {
+            crate::player::quick_step(a);
+            log_input(|| format!("quick step {a} asked, frame {frame}"));
+        } else if a == 12 {
+            crate::player::quick_turn();
+            log_input(|| format!("turn around asked, frame {frame}"));
+        } else {
+            log_input(|| format!("quick step {a} ignored (walking), frame {frame}"));
+        }
+    }
+    // The window lost the focus in gameplay: the phone (the game's pause),
+    // so the player comes back to a paused game.
+    if std::mem::take(&mut s.pause) {
+        tap(h, c, s, PHONE_BUTTON);
+        log_input(|| format!("focus lost: phone (pause), frame {frame}"));
+        return;
+    }
+
+    // The game's action icon (doors, ladders...) takes the aim button's
+    // place: while it is offered aim sends no touch there (the user,
+    // 2026-12-13: holding aim at a ladder climbed it); only E / A act.
+    let offered = gamestate::action(frame);
+    // Aim: the crosshair raises the gun; the walk button lowers it.
+    let aim = s.right_mouse || s.lt_on();
+    if pressed(s, "aim", aim) {
+        s.lower = false;
+        s.knife_up = false;
+        if offered && !aiming {
+            // Held: it aims once the icon has gone.
+            s.aim_wait = true;
+            // The game's "can't" sound, once per press (the user, 2026-12-13).
+            crate::sound::play(crate::sound::DUD);
+            log_input(|| format!("aim held back (action icon), frame {frame}"));
+        } else {
+            if !aiming {
+                tap(h, c, s, AIM_BUTTON);
+            }
+            s.aim_held = true;
+            log_input(|| format!("aim, frame {frame}"));
+        }
+    }
+    if !aim {
+        s.aim_wait = false;
+    } else if s.aim_wait && !offered {
+        s.aim_wait = false;
+        if !aiming {
+            tap(h, c, s, AIM_BUTTON);
+        }
+        s.aim_held = true;
+        log_input(|| format!("aim, frame {frame}"));
+    }
+    if !aim && s.aim_held {
+        s.aim_held = false;
+        s.lower = true;
+        s.lower_tap = 0;
+    }
+    // Knife: a press takes it out; pressed again, it goes away (never a
+    // slash: RT / left click / Space slash).
+    let knife_key = down(s, &[K::F], &[Button::LeftShoulder]);
+    if pressed(s, "knife", knife_key) {
+        if s.knife_up {
+            s.knife_up = false;
+            s.lower = true;
+            s.lower_tap = 0;
+            log_input(|| format!("knife: put away, frame {frame}"));
+        } else {
+            s.knife_up = true;
+            s.knife_raised = now;
+            s.lower = false;
+            // The game's knife button also slashes once the knife is up:
+            // player.rs drops that (the user, 2026-12-12 and 12-14).
+            crate::player::draw_only();
+            tap(h, c, s, KNIFE_BUTTON);
+            log_input(|| format!("knife: out, frame {frame}"));
+        }
+    }
+    // The game put the knife away (a hit, a cutscene): it knows.
+    if s.knife_up && game_aiming == Some(false) && now - s.knife_raised > 0.5 {
+        s.knife_up = false;
+    }
+    // Fire / slash: held as long as the key (automatic fire).
+    let fire = s.mouse_fire || s.rt_on() || down(s, &[K::Space], &[]);
+    let slash = s.knife_up && !s.aim_held && fire;
+    if fire || !s.knife_up {
+        crate::player::draw_done();
+    }
+    hold(h, c, KNIFE, slash, KNIFE_BUTTON);
+    hold(h, c, FIRE, fire && !slash && (s.aim_held || aiming) && !offered, AIM_BUTTON);
+    // Lowering: asked until the game says the weapon is down (a tap during
+    // a shot's recoil or a reload may be ignored). Without the game's word,
+    // once.
+    if s.lower && !fire {
+        match game_aiming {
+            Some(false) => s.lower = false,
+            Some(true) => {
+                if s.lower_tap == 0 || s.passes >= s.lower_tap + 15 {
+                    s.lower_tap = s.passes;
+                    tap(h, c, s, WALK_BUTTON);
+                    log_input(|| format!("lower, frame {frame}"));
+                }
+            }
+            None => {
+                s.lower = false;
+                tap(h, c, s, WALK_BUTTON);
+            }
+        }
+    }
+    // Interact: the game's action icon (doors, ladders...) sits where the
+    // aim button is; a tap there does the action, a second tap while a door
+    // swings kicks it. Only while the game offers it (else the tap would aim).
+    if offered != s.action_shown {
+        s.action_shown = offered;
+        log_input(|| format!("action icon {}, frame {frame}", if offered { "shown" } else { "gone" }));
+    }
+    let item = crate::player::item_recent(h);
+    if interact_press(s, controls::shown()) && (offered || item) && !s.aim_held && !s.knife_up {
+        let id = crate::action::id();
+        if crate::player::act(h) {
+            // An object in reach: done on the game's next step (player.rs).
+            log_input(|| format!("interact, frame {frame}"));
+        } else if id != 0 {
+            tap(h, c, s, AIM_BUTTON);
+            log_input(|| format!("interact (touch), frame {frame}"));
+            // Not for a grab: E is pressed again and again to struggle.
+            if !crate::interact::look(id).is_some_and(|l| l.urgent) {
+                s.used = Some((id, frame));
+            }
+        }
+    }
+    // The prompt fades as used only when the game did it.
+    if crate::player::act_done() {
+        s.used = Some((crate::action::id(), frame));
+    }
+    // Reload: the game's shake (player.rs calls what the shake does).
+    if reload_press(s, controls::shown()) {
+        crate::player::reload();
+    }
+    let phone = down(s, &[K::Tab], &phone_buttons());
+    if pressed(s, "phone", phone) {
+        tap(h, c, s, PHONE_BUTTON);
+        log_input(|| format!("phone, frame {frame}"));
+    }
+    let help = down(s, &[K::F1], &[Button::Back]);
+    if pressed(s, "help", help) {
+        controls::toggle();
+    }
+    if down(s, &[K::Escape], &[Button::B]) {
+        controls::hide();
+    }
+}
+
+// ---------------------------------------------------------------- menus
+
+/// A screen up now waits for the player: one the port knows, or another
+/// (take.rs `waits`). Not the climbs, drops and jumps, movies, loading.
+fn waiting(frame: u64) -> bool {
+    gamestate::screen(frame).is_some() || crate::take::waits(frame)
+}
+
+/// Frames without a screen between two that show the pointer.
+const POINTER_GAP: u64 = 15;
+/// Seconds the pointer stays on a story page or cutscene without moving.
+const POINTER_REST: f64 = 2.0;
+
+/// The pointer may show in this frame.
+fn pointer_allowed(s: &mut State, frame: u64) -> bool {
+    if waiting(frame) {
+        s.pointer_at = frame + 1;
+        return true;
+    }
+    s.pointer_at != 0 && frame < s.pointer_at + POINTER_GAP
+}
+
+/// Gives the frame's drawing to gfx.rs: `ui` (the notice last, from
+/// `notice`), what it was built for, the box, the interact prompt's part;
+/// and the pointer.
+fn show(h: &mut Host, s: &State, ui: Vec<Ui>, notice: usize, ui_for: UiFor, focus: Option<[f32; 4]>, prompt: std::ops::Range<usize>, pointer: bool) {
+    let at = s.mouse_at.filter(|_| pointer && s.cursor && !s.unfocused).and_then(|p| touch::landscape_to_window(h, p.0, p.1));
+    if let Some(g) = h.gfx.as_mut() {
+        if std::env::var_os("RED_INPUTLOG").is_some() && g.pointer.is_some() != at.is_some() {
+            println!("input: pointer {}, frame {}", if at.is_some() { "shown" } else { "hidden" }, g.frames);
+        }
+        g.ui = ui;
+        g.ui_notice = notice;
+        g.ui_for = ui_for;
+        g.ui_prompt = prompt;
+        g.focus = focus;
+        g.scheme = s.scheme;
+        g.pointer = at;
+        g.pointer_live = !s.by_stick;
+        // The system's own only while another window has the focus.
+        g.window.set_cursor(s.unfocused);
+    }
+}
+
+/// The take screen: a key for each button, a click on one; directions and
+/// everything else do nothing. take.rs draws it and does the choice.
+fn take_screen(h: &mut Host, s: &mut State, frame: u64) {
+    use crate::take::{self, Act as T, State as Offer};
+    let (offer, serial) = (take::state(h), take::serial());
+    if s.take_seen != serial {
+        // Opened: what is held (the E that picked it up, the last "Take",
+        // fire) does nothing until let go and pressed again.
+        s.take_seen = serial;
+        s.stale_keys = s.keys.clone();
+        s.stale_pad = s.pad.clone();
+        s.low_click = None;
+        s.right_click = false;
+    }
+    let confirm = down(s, &[K::E, K::Return, K::KpEnter, K::Space], &[Button::A]);
+    let confirm = pressed(s, "take", confirm);
+    let hand = down(s, &[K::R], &[reload_button()]);
+    let hand = pressed(s, "take: use", hand);
+    let leave = down(s, &[K::Escape, K::Backspace], &[Button::B]);
+    let leave = pressed(s, "take: leave", leave) | std::mem::take(&mut s.right_click);
+    let click = s.low_click.take().and_then(|p| take::at(offer, s.scheme, p));
+    let choice = click.or(match offer {
+        Offer::Got => (confirm || leave).then_some(T::Ok),
+        Offer::Ask { .. } if confirm => Some(T::Take),
+        Offer::Ask { hand: true } if hand => Some(T::Use),
+        Offer::Ask { .. } => leave.then_some(T::Leave),
+    });
+    // Once an opening (again if nothing came of it in half a second).
+    let done = s.take_done.is_some_and(|(n, f)| n == serial && frame < f + 30);
+    if let Some(a) = choice.filter(|_| !done) {
+        s.take_done = Some((serial, frame));
+        take::choose(a);
+        crate::sound::play(if a == T::Leave { crate::sound::BACK } else { crate::sound::SELECT });
+        log_input(|| format!("take screen: {a:?}, frame {frame}"));
+    }
+    take::set_hover(s.mouse_at.filter(|_| s.cursor).and_then(|p| take::at(offer, s.scheme, p)));
+    let ui = notice::frame(h.ui.now(), pads(h));
+    show(h, s, ui, 0, UiFor::Take, None, 0..0, true);
+}
+
+/// "You Are Dead": a key for each button, a click on one; everything else
+/// does nothing. The choice presses the game's own button (not drawn) once
+/// the game takes it. dead.rs draws it.
+fn dead_screen(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
+    use crate::dead::{self, Act as D};
+    if s.dead_seen != dead::serial() {
+        s.dead_seen = dead::serial();
+        dead_opened(s);
+    }
+    let click = s.low_click.take().and_then(|p| dead::at(s.scheme, p));
+    let key = dead_keys(s);
+    if s.dead_choice.is_none() {
+        if let Some(a) = click.or(key) {
+            s.dead_choice = Some(a);
+            log_input(|| format!("dead screen: {a:?}, frame {frame}"));
+        }
+    }
+    if let Some(a) = s.dead_choice.filter(|_| dead::ready(h) && !s.dead_pressed.is_some_and(|f| frame < f + 30)) {
+        s.dead_pressed = Some(frame);
+        // The game looks at the touches every 3 to 4 frames: one of 3 could
+        // fall between (2026-12-15).
+        queue_hold(s, frame, &dead::press(a), 10);
+    }
+    play_taps(h, c, s, frame);
+    if c.halt != 0 {
+        return;
+    }
+    dead::set_hover(s.mouse_at.filter(|_| s.cursor).and_then(|p| dead::at(s.scheme, p)));
+    let ui = notice::frame(h.ui.now(), pads(h));
+    show(h, s, ui, 0, UiFor::Dead, None, 0..0, true);
+}
+
+/// "Results": as the dead screen, with Scores for Quit (results.rs draws it).
+fn results_screen(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
+    use crate::results;
+    if s.results_seen != results::serial() {
+        s.results_seen = results::serial();
+        dead_opened(s);
+    }
+    // Clicks only once the buttons are there to see.
+    let click = s.low_click.take().filter(|_| results::ready()).and_then(results::at);
+    let key = dead_keys(s);
+    if s.dead_choice.is_none() {
+        if let Some(a) = click.or(key) {
+            s.dead_choice = Some(a);
+            log_input(|| format!("results screen: {}, frame {frame}", if a == crate::dead::Act::Retry { "Retry" } else { "Scores" }));
+        }
+    }
+    if let Some(a) = s.dead_choice.filter(|_| results::ready() && !s.dead_pressed.is_some_and(|f| frame < f + 30)) {
+        s.dead_pressed = Some(frame);
+        // The game's buttons stand where the dead screen's do.
+        queue_hold(s, frame, &crate::dead::press(a), 10);
+    }
+    play_taps(h, c, s, frame);
+    if c.halt != 0 {
+        return;
+    }
+    results::set_hover(s.mouse_at.filter(|_| s.cursor).and_then(results::at));
+    let ui = notice::frame(h.ui.now(), pads(h));
+    show(h, s, ui, 0, UiFor::Results, None, 0..0, true);
+}
+
+/// The merchant, the keypad, a memo, the end of a chapter, a message: round.rs says what
+/// is there (and draws it), the game does what is asked on its next step.
+fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
+    use crate::round::{self, Act as R, Cmd, Nav};
+    if s.round_seen != round::serial() {
+        s.round_seen = round::serial();
+        // What is held opened it or belongs to the page before.
+        s.stale_keys = s.keys.clone();
+        s.stale_pad = s.pad.clone();
+        s.right_click = false;
+        s.low_click = None;
+        s.wheel = 0;
+        s.arrow = None;
+        s.nav_dir = menu_dir(s);
+        s.nav_next = f64::MAX;
+        s.hover = s.hover.filter(|_| s.cursor);
+    }
+    let Some(v) = round::view(h, frame) else {
+        let ui = notice::frame(now, pads(h));
+        show(h, s, ui, 0, UiFor::Round, None, 0..0, true);
+        return;
+    };
+    let grid = v.nav == Nav::Grid;
+    let own_box = crate::shop::own_box(frame);
+    let set = |n: usize| if grid { crate::keypad::set_focus(n) } else { crate::shop::set_focus(n) };
+    let cur = if grid { crate::keypad::focus() } else { crate::shop::focus() };
+    let mut asked = None;
+    // The pointer: the box goes where it moves (not onto a list's row: a
+    // click selects there).
+    if let Some(n) = s.hover.take().filter(|_| v.hover).and_then(|p| v.rows.iter().position(|r| inside(*r, p))) {
+        if n != cur {
+            set(n);
+            crate::sound::play(crate::sound::HIGHLIGHT);
+        }
+    }
+    if let Some(p) = s.low_click.take() {
+        if let Some(a) = v.button_at(p) {
+            asked = Some(Cmd::Act(a));
+        } else if let Some(n) = v.rows.iter().position(|r| inside(*r, p)) {
+            if v.hover {
+                set(n);
+            }
+            asked = Some(Cmd::Row(n));
+        } else if let Some(by) = items_arrow(p).filter(|_| v.touch.is_some()) {
+            asked = Some(Cmd::Move(by, true));
+            s.arrow = Some((by, now + NAV_DELAY));
+        }
+    }
+    if v.touch.is_none() {
+        s.arrow = None;
+    } else if let Some((by, at)) = s.arrow.filter(|a| now >= a.1) {
+        if s.mouse_at.and_then(items_arrow) == Some(by) {
+            asked = Some(Cmd::Move(by, false));
+        }
+        s.arrow = Some((by, at + NAV_REPEAT));
+    }
+    let wheel = std::mem::take(&mut s.wheel);
+    if wheel != 0 && matches!(v.nav, Nav::Rows | Nav::Pages) && !own_box {
+        asked = Some(Cmd::Move(-wheel.signum(), false));
+    }
+    // Directions: a press moves once, holding repeats (a memo: no repeat).
+    let dir = menu_dir(s);
+    let fresh = dir != s.nav_dir;
+    if dir == (0, 0) {
+        s.nav_dir = dir;
+    } else if fresh || now >= s.nav_next {
+        s.nav_next = now + if fresh { NAV_DELAY } else { NAV_REPEAT };
+        s.nav_dir = dir;
+        s.cursor = false;
+        match v.nav {
+            Nav::Turn if fresh && dir.0 != 0 => asked = Some(Cmd::Act(if dir.0 > 0 { R::Next } else { R::Prev })),
+            Nav::Rows | Nav::Pages if dir.1 != 0 && !own_box => asked = Some(Cmd::Move(dir.1, fresh)),
+            Nav::Rows | Nav::Grid => {
+                let to = if grid { crate::keypad::step(cur, dir) } else { (cur as i32 + dir.1).clamp(0, v.rows.len().max(1) as i32 - 1) as usize };
+                if to != cur {
+                    set(to);
+                    crate::sound::play(crate::sound::HIGHLIGHT);
+                } else if fresh && (grid || dir.1 != 0) {
+                    crate::sound::play(crate::sound::DUD);
+                }
+            }
+            _ => {}
+        }
+    }
+    let up = down(s, &[K::Q, K::PageUp], &[Button::LeftShoulder]);
+    let dn = down(s, &[K::E, K::PageDown], &[Button::RightShoulder]);
+    for (on, which, by) in [(up, "page back", -crate::shop::PAGE), (dn, "page on", crate::shop::PAGE)] {
+        if pressed(s, which, on) && v.nav == Nav::Pages {
+            s.cursor = false;
+            asked = Some(Cmd::Move(by, true));
+        }
+    }
+    let confirm = down(s, confirm_keys(v.confirm), &[Button::A]);
+    if pressed(s, "confirm", confirm) {
+        s.cursor = false;
+        if v.hover {
+            asked = Some(Cmd::Row(if grid { crate::keypad::focus() } else { crate::shop::focus() }));
+        } else if v.has(R::Go) {
+            asked = Some(Cmd::Act(R::Go));
+        }
+    }
+    // Backspace goes back too, but on the keypad it empties the field.
+    let clear = down(s, &[K::Backspace], &[reload_button()]);
+    if pressed(s, "clear", clear) && v.has(R::Clear) {
+        s.cursor = false;
+        asked = Some(Cmd::Act(R::Clear));
+    }
+    let back = down(s, if grid { &[K::Escape] } else { &[K::Escape, K::Backspace] }, &[Button::B]);
+    if pressed(s, "back", back) | std::mem::take(&mut s.right_click) {
+        if v.any {
+            asked = Some(Cmd::Act(R::Go));
+        } else if v.has(R::Back) {
+            asked = Some(Cmd::Act(R::Back));
+        }
+    }
+    if let Some(a) = asked {
+        log_input(|| format!("{}: {a:?}, frame {frame}", gamestate::screen(frame).map_or("", |x| x.name)));
+        round::ask(a);
+    }
+    // Typed digits go straight in, every one of them.
+    for n in typed(s) {
+        if grid {
+            s.cursor = false;
+            set(n);
+            log_input(|| format!("keypad: typed key {n}, frame {frame}"));
+            round::ask(Cmd::Row(n));
+        }
+    }
+    round::set_hover(s.mouse_at.filter(|_| s.cursor).and_then(|p| v.button_at(p)));
+    let ui = notice::frame(now, pads(h));
+    show(h, s, ui, 0, UiFor::Round, None, 0..0, true);
+}
+
+/// The keypad's keys typed this pass: both number rows, * (Shift+8, the
+/// numpad's) and # (Shift+3).
+fn typed(s: &mut State) -> Vec<usize> {
+    const DIGITS: [(K, K, &str, u8); 10] = [
+        (K::Num0, K::Kp0, "type 0", b'0'),
+        (K::Num1, K::Kp1, "type 1", b'1'),
+        (K::Num2, K::Kp2, "type 2", b'2'),
+        (K::Num3, K::Kp3, "type 3", b'3'),
+        (K::Num4, K::Kp4, "type 4", b'4'),
+        (K::Num5, K::Kp5, "type 5", b'5'),
+        (K::Num6, K::Kp6, "type 6", b'6'),
+        (K::Num7, K::Kp7, "type 7", b'7'),
+        (K::Num8, K::Kp8, "type 8", b'8'),
+        (K::Num9, K::Kp9, "type 9", b'9'),
+    ];
+    let shift = s.keys.contains(&K::LShift) || s.keys.contains(&K::RShift);
+    let mut out = Vec::new();
+    for (row, pad, name, ch) in DIGITS {
+        let on = down(s, &[row, pad], &[]);
+        if pressed(s, name, on) {
+            let ch = match ch {
+                b'8' if shift => b'*',
+                b'3' if shift => b'#',
+                c => c,
+            };
+            out.extend(crate::keypad::key_of(ch));
+        }
+    }
+    let star = down(s, &[K::KpMultiply], &[]);
+    if pressed(s, "type *", star) {
+        out.extend(crate::keypad::key_of(b'*'));
+    }
+    out
+}
+
+/// The one thing the Credits and the unlock notices do.
+fn bar_button(x: &Screen) -> Option<Btn> {
+    match x.kind {
+        Kind::Credits => x.back,
+        Kind::Unlocked => x.next,
+        _ => None,
+    }
+}
+
+fn bar_acts(x: &Screen) -> [Act; 1] {
+    [if x.kind == Kind::Credits { Act::Skip } else { Act::Continue }]
+}
+
+fn bar_rect(x: Option<&Screen>, scheme: Scheme) -> Option<[f32; 4]> {
+    actions::rail_rect(scheme, &bar_acts(x?), actions::BOTTOM)
+}
+
+/// The Credits (Esc / B, a right click: Skip) and the notices after them
+/// (E / Enter / Space / A: Continue); nothing else does anything there.
+fn bar_screen(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64, scr: Option<&'static Screen>, pointer: bool) {
+    let Some(x) = scr else { return };
+    s.wheel = 0;
+    s.hover = None;
+    let confirm = down(s, confirm_keys(Confirm::E), &[Button::A]);
+    let confirm = pressed(s, "confirm", confirm);
+    let back = down(s, &[K::Escape, K::Backspace], &[Button::B]);
+    let back = pressed(s, "back", back) | std::mem::take(&mut s.right_click);
+    if if x.kind == Kind::Credits { back } else { confirm } {
+        if let Some(b) = bar_button(x) {
+            log_input(|| format!("menu: {}, frame {frame}", b.name));
+            queue_hold(s, frame, &b, 6);
+        }
+    }
+    play_taps(h, c, s, frame);
+    let mut ui = actions::rail(s.scheme, &bar_acts(x), actions::BOTTOM);
+    let notice_at = ui.len();
+    ui.extend(notice::frame(h.ui.now(), pads(h)));
+    crate::menus::built(scr, None);
+    show(h, s, ui, notice_at, UiFor::Menu, None, 0..0, pointer);
+}
+
+/// A cutscene with timed circles (qte.rs, mock B 2026-12-17): W A S D, the
+/// arrows, the D-pad or the left stick (a clear direction) send that
+/// direction once a circle is up, one press per circle; what was held when
+/// it came counts only after being let go. Enter, Esc and right click do
+/// nothing; the mouse click on the circle reaches the game as everywhere.
+fn qte_scene(h: &mut Host, s: &mut State, frame: u64, scr: Option<&'static Screen>, pointer: bool) {
+    use crate::qte;
+    s.wheel = 0;
+    s.hover = None;
+    s.right_click = false;
+    let k = qte::prompt_object(h);
+    if k != s.qte_seen {
+        s.qte_seen = k;
+        // (The same circle object comes again when the scene is played again.)
+        s.qte_sent = 0;
+        if k != 0 {
+            // A new circle: what was held before this pass is from before
+            // it (what went down in this very pass is for the circle).
+            let way = |x: &K| matches!(x, K::Up | K::Down | K::Left | K::Right | K::W | K::A | K::S | K::D);
+            let pad_way = |b: &Button| matches!(b, Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight);
+            s.stale_keys.extend(s.keys.iter().filter(|x| way(x) && s.keys_before.contains(x)).copied());
+            s.stale_pad.extend(s.pad.iter().filter(|b| pad_way(b) && s.pad_before.contains(b)).copied());
+            // (The stick needs no reset: one that went out before the circle
+            // has used its turn and counts again after the middle.)
+        }
+    }
+    let mut way = None;
+    for (code, keys, b, name) in [
+        (qte::UP, [K::W, K::Up], Button::DPadUp, "qte up"),
+        (qte::DOWN, [K::S, K::Down], Button::DPadDown, "qte down"),
+        (qte::LEFT, [K::A, K::Left], Button::DPadLeft, "qte left"),
+        (qte::RIGHT, [K::D, K::Right], Button::DPadRight, "qte right"),
+    ] {
+        let on = down(s, &keys, &[b]);
+        if pressed(s, name, on) && way.is_none() {
+            way = Some(code);
+        }
+    }
+    // The stick: once in a clear direction, then back to the middle.
+    if dead_zone(s.stick) == (0.0, 0.0) {
+        s.qte_stick_free = true;
+    } else if s.qte_stick_free {
+        if let Some(w) = qte::stick_way(s.stick.0, s.stick.1) {
+            s.qte_stick_free = false;
+            way = way.or(Some(w));
+        }
+    }
+    if let (Some(code), Some(_)) = (way, qte::prompt(h)) {
+        if s.qte_sent != k {
+            s.qte_sent = k;
+            qte::press(code);
+            log_input(|| format!("qte: press {code}, frame {frame}"));
+        }
+    }
+    let ui = Vec::new();
+    let notice_at = ui.len();
+    let mut ui = ui;
+    ui.extend(notice::frame(h.ui.now(), pads(h)));
+    crate::menus::built(scr, None);
+    show(h, s, ui, notice_at, UiFor::Menu, None, 0..0, pointer);
+}
+
+/// A left press, move or release on a save list: moved, it scrolls the list
+/// (and never chooses, the user, 2026-12-15); let go where it went down, it
+/// chooses that row. Nothing of it reaches the game. False: not for the list.
+fn list_mouse(s: &mut State, saves: &Screen, p: u32, at: (f32, f32), frame: u64) -> bool {
+    use crate::menus;
+    match p {
+        0 if menus::on_list(at) => {
+            let row = menus::buttons(saves).unwrap_or_default().iter().find(|b| inside(b.rect, at)).map(|b| b.name);
+            s.list_press = Some(ListPress { at, scroll: menus::scroll(), row, moved: false });
+            true
+        }
+        // Beside the list only the game's back button takes a press.
+        0 => at.0 >= 62.0,
+        1 => {
+            let Some(d) = s.list_press.as_mut() else { return false };
+            d.moved |= (at.0 - d.at.0).abs() > DRAG || (at.1 - d.at.1).abs() > DRAG;
+            if d.moved {
+                menus::scroll_to(d.scroll - (at.1 - d.at.1).round() as i32);
+            }
+            true
+        }
+        _ => {
+            let Some(d) = s.list_press.take() else { return false };
+            if let Some(row) = d.row.filter(|_| !d.moved) {
+                log_input(|| format!("menu: click {row}, frame {frame}"));
+                menus::choose(saves, row);
+            }
+            true
+        }
+    }
+}
+
+/// Just died: what is held (E, Space, the aim...) does nothing until let go
+/// and pressed again.
+fn dead_opened(s: &mut State) {
+    s.stale_keys = s.keys.clone();
+    s.stale_pad = s.pad.clone();
+    s.right_click = false;
+    s.low_click = None;
+    s.dead_choice = None;
+    s.dead_pressed = None;
+    s.taps.clear();
+    s.was.remove("dead: retry");
+    s.was.remove("dead: quit");
+}
+
+/// The button pressed this pass by a key, the pad or a right click.
+fn dead_keys(s: &mut State) -> Option<crate::dead::Act> {
+    let retry = down(s, &[K::Return, K::KpEnter, K::Space, K::E], &[Button::A]);
+    let retry = pressed(s, "dead: retry", retry);
+    let quit = down(s, &[K::Escape, K::Backspace], &[Button::B]);
+    let quit = pressed(s, "dead: quit", quit) | std::mem::take(&mut s.right_click);
+    if retry {
+        Some(crate::dead::Act::Retry)
+    } else {
+        quit.then_some(crate::dead::Act::Quit)
+    }
+}
+
+fn inside(r: [f32; 4], p: (f32, f32)) -> bool {
+    p.0 >= r[0] && p.1 >= r[1] && p.0 < r[0] + r[2] && p.1 < r[1] + r[3]
+}
+
+/// The direction held in menus (D-pad, arrows, W A S D, the left stick).
+fn menu_dir(s: &State) -> (i32, i32) {
+    let on = |b: Button, k: K, w: K| down(s, &[k, w], &[b]);
+    let (sx, sy) = s.left_stick();
+    let x = (on(Button::DPadRight, K::Right, K::D) || sx > 0.6) as i32 - (on(Button::DPadLeft, K::Left, K::A) || sx < -0.6) as i32;
+    let y = (on(Button::DPadDown, K::Down, K::S) || sy > 0.6) as i32 - (on(Button::DPadUp, K::Up, K::W) || sy < -0.6) as i32;
+    (x, y)
+}
+
+/// The next button from `cur` in direction (dx, dy): ahead of it, scored by
+/// the distance ahead plus twice the distance aside.
+fn step(list: &[Btn], cur: (f32, f32), dx: i32, dy: i32) -> Option<Btn> {
+    let (dx, dy) = (dx as f32, dy as f32);
+    list.iter()
+        .filter(|b| crate::screens::enabled(b))
+        .filter_map(|b| {
+            let (vx, vy) = (b.centre().0 - cur.0, b.centre().1 - cur.1);
+            let ahead = vx * dx + vy * dy;
+            let aside = (vx * dy - vy * dx).abs();
+            (ahead > 1.0).then_some((ahead + 2.0 * aside, *b))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|e| e.1)
+}
+
+/// The row `by` further down (up: negative) than `from`, or the last (first)
+/// one; None at that end already.
+fn jump(list: &[Btn], from: &str, by: i32) -> Option<Btn> {
+    let n = list.iter().position(|b| b.name == from)?;
+    let to = (n as i32 + by).clamp(0, list.len() as i32 - 1) as usize;
+    (to != n).then(|| list[to])
+}
+
+/// The buttons of a phone list as the game has it (phone.rs): Items, the Log
+/// and Key Items give their one stop (the selected row: the middle slot, or the one a touch
+/// chose), or none if there is no item; the others all their rows.
+fn live_rows(x: &Screen, r: crate::phone::Rows) -> Vec<Btn> {
+    if crate::phone::is_list_screen(x) {
+        return x.buttons.iter().filter(|_| r.count > 0).map(|b| Btn { rect: [b.rect[0], b.rect[1] + r.offset, b.rect[2], b.rect[3]], ..*b }).collect();
+    }
+    // The row's frame, as the box sits on the port's other lists: 1 inside.
+    x.buttons.iter().zip(r.rects).map(|(b, [x, y, w, h])| Btn { rect: [x, y + 1.0, w, h - 2.0], ..*b }).collect()
+}
+
+/// A left click on the phone's lists that doesn't go to the game as a touch:
+/// a row of the item's actions or a dialog is chosen in the game itself (a
+/// touch there is often lost, phone.rs), and the hand of the Items page,
+/// which isn't drawn, does nothing (the Log's opens the note).
+fn phone_click(at: Option<(f32, f32)>, frame: u64) -> bool {
+    let (Some(at), Some(x)) = (at, gamestate::screen(frame)) else { return false };
+    if crate::phone::is_list_screen(x) {
+        let hand = inside(crate::screens::HAND.rect, at);
+        if hand && std::ptr::eq(x, &crate::screens::PHONE_LOG) {
+            log_input(|| format!("menu: click the hand's corner, frame {frame}"));
+            crate::phone::choose(0);
+        }
+        // Over and under the three slots the game still has the rows scrolled
+        // out of sight, and a touch would select one.
+        return hand || hidden_row(at);
+    }
+    let Some(rows) = crate::phone::rows(x) else { return false };
+    match live_rows(x, rows).iter().position(|b| inside(b.rect, at)) {
+        Some(row) => {
+            crate::phone::choose(row);
+            log_input(|| format!("menu: click row {}, frame {frame}", row + 1));
+            true
+        }
+        None => false,
+    }
+}
+
+/// A point of the Items page over or under the list's slots, where only rows
+/// out of sight would take a touch.
+fn hidden_row(at: (f32, f32)) -> bool {
+    let [x, y, w, h] = crate::screens::ITEMS_SLOTS;
+    (x..x + w).contains(&at.0) && !(y..y + h).contains(&at.1)
+}
+
+/// The way an arrow of the Items page points: -1 up, 1 down.
+fn items_arrow(at: (f32, f32)) -> Option<i32> {
+    use crate::screens::{ITEMS_DOWN, ITEMS_UP};
+    if inside(ITEMS_UP, at) { Some(-1) } else { inside(ITEMS_DOWN, at).then_some(1) }
+}
+
+/// A point on the selected row of the Items page or the Log (the whole row:
+/// 2 more than the box all round). Nothing opens in Key Items.
+fn on_selected_item(x: &Screen, at: (f32, f32)) -> bool {
+    let row = |b: &Btn| [b.rect[0] - 2.0, b.rect[1] - 2.0, b.rect[2] + 4.0, b.rect[3] + 4.0];
+    crate::phone::is_list_screen(x)
+        && inside(crate::screens::ITEMS_SLOTS, at)
+        && !std::ptr::eq(x, &crate::screens::PHONE_KEYS)
+        && crate::phone::rows(x).is_some_and(|r| r.selected.is_some() && live_rows(x, r).iter().any(|b| inside(row(b), at)))
+}
+
+/// The floor the keys ask for on the Map: + / = (any keyboard language's,
+/// and the numpad's) or RT up, - or LT down.
+fn floor_keys(s: &State) -> (bool, bool) {
+    use sdl2::keyboard::Keycode as C;
+    let on = |codes: &[C], keys: &[K]| {
+        s.keys.iter().any(|k| !s.stale_keys.contains(k) && C::from_scancode(*k).map_or(keys.contains(k), |c| codes.contains(&c) || (!matches!(c, C::Plus | C::Equals | C::Minus) && keys.contains(k))))
+    };
+    (on(&[C::Plus, C::Equals], &[K::Equals, K::KpPlus]) || s.rt_on(), on(&[C::Minus], &[K::Minus, K::KpMinus]) || s.lt_on())
+}
+
+/// Which way the keys, the D-pad or the left stick move the Map, at most 1
+/// long; the stick by how far it is held.
+fn map_way(s: &State) -> (f32, f32) {
+    let on = |b: Button, k: K, w: K| down(s, &[k, w], &[b]) as i32 as f32;
+    let x = on(Button::DPadRight, K::Right, K::D) - on(Button::DPadLeft, K::Left, K::A);
+    let y = on(Button::DPadDown, K::Down, K::S) - on(Button::DPadUp, K::Up, K::W);
+    if (x, y) != (0.0, 0.0) {
+        let l = x.hypot(y);
+        return (x / l, y / l);
+    }
+    let (x, y) = dead_zone(s.left_stick());
+    let m = x.hypot(y);
+    if m == 0.0 {
+        return (0.0, 0.0);
+    }
+    let k = ((m - DEAD_ZONE) / (FULL_TILT - DEAD_ZONE)).clamp(0.0, 1.0) / m;
+    (x * k, y * k)
+}
+
+/// Whether the Items page's selection can go a row up (-1) or down (1).
+fn can_move(by: i32, r: &crate::phone::Rows) -> bool {
+    r.selected.is_some_and(|n| if by > 0 { n + 1 < r.count } else { n > 0 })
+}
+
+/// Queues a tap on finger PRESS.
+fn queue_press(s: &mut State, frame: u64, b: &Btn) {
+    queue_hold(s, frame, b, 3);
+}
+
+/// The same, held for `n` frames.
+fn queue_hold(s: &mut State, frame: u64, b: &Btn, n: u64) {
+    if !s.taps.is_empty() {
+        return;
+    }
+    let (cx, cy) = b.press_at();
+    s.taps.push((frame, 0, cx, cy));
+    s.taps.push((frame + n, 3, cx, cy));
+}
+
+fn play_taps(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
+    while let Some(&(f, phase, x, y)) = s.taps.first() {
+        if frame < f {
+            break;
+        }
+        s.taps.remove(0);
+        touch::finger_at(h, c, PRESS, phase, x, y);
+        if c.halt != 0 {
+            return;
+        }
+    }
+}
+
+/// The arms of the D-pad / arrow keys that move the box on this list.
+fn move_arms(list: &[Btn]) -> &'static str {
+    let spread = |f: fn(&Btn) -> f32| {
+        let (lo, hi) = list.iter().map(f).fold((f32::MAX, f32::MIN), |(l, h), v| (l.min(v), h.max(v)));
+        hi - lo > 8.0
+    };
+    match (spread(|b| b.centre().0), spread(|b| b.centre().1)) {
+        (true, true) => "udlr",
+        (true, false) => "lr",
+        _ => "ud",
+    }
+}
+
+/// Moves the OS cursor to landscape point `p` (the right stick's pointer).
+fn warp(h: &mut Host, s: &mut State, p: (f32, f32)) {
+    if let Some(w) = touch::landscape_to_window(h, p.0, p.1) {
+        s.warped = Some(w);
+        if let Some(g) = h.gfx.as_mut() {
+            g.window.warp(w.0, w.1);
+        }
+    }
+}
+
+/// Menus and the other screens out of gameplay.
+fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
+    let now = h.ui.now();
+    let dt = if s.last == 0.0 { 0.0 } else { (now - s.last).clamp(0.0, 0.1) as f32 };
+    s.last = now;
+    let scr: Option<&'static Screen> = gamestate::screen(frame);
+    // The phone's lists: the rows the game has now (phone.rs).
+    // So are those of Load Game, Mercenary and High scores (menus.rs).
+    let own = scr.and_then(crate::menus::buttons);
+    let own_rows = own.is_some();
+    let live = own.or_else(|| scr.and_then(|x| Some(live_rows(x, crate::phone::rows(x)?))));
+    let saves = scr.filter(|x| crate::menus::is_saves(x));
+    let list: &[Btn] = live.as_deref().unwrap_or(scr.map_or(&[], |x| x.buttons));
+    let is = |t: &Screen| scr.is_some_and(|x| std::ptr::eq(x, t));
+    // Items, the Log and Key Items: one stop, the game's selected row.
+    let items = scr.is_some_and(crate::phone::is_list_screen);
+    let (log, keys) = (is(&crate::screens::PHONE_LOG), is(&crate::screens::PHONE_KEYS));
+    let (map, note) = (is(&crate::screens::PHONE_MAP), is(&crate::screens::PHONE_NOTE));
+    let item_rows = scr.filter(|_| items).and_then(crate::phone::rows).unwrap_or_default();
+    let confirm_dialog = scr.is_some_and(|x| std::ptr::eq(x, &crate::screens::PHONE_CONFIRM) || std::ptr::eq(x, &crate::screens::CONFIRM));
+    let kind = scr.map(|x| x.kind);
+    hud::set_mode(if matches!(kind, Some(Kind::Menu | Kind::Title)) { hud::Mode::Menu } else { hud::Mode::None });
+    let pointer = pointer_allowed(s, frame);
+    if kind == Some(Kind::Story) && now - s.moved > POINTER_REST {
+        s.cursor = false;
+    }
+    // Out of gameplay: no interact prompt offered. One that was up when the
+    // game left gameplay without a screen the port knows (the ladder's climb,
+    // the hatch's drop, the window's jump, a cutscene: the player's update
+    // stops a few frames after E) finishes its fade-out as it was; on a known
+    // screen (phone, radio, story, title...) it is gone at once.
+    hud::set_action_prompt(false);
+    s.used = None;
+    let prompt_ui = {
+        let mut fade = INTERACT.lock().unwrap();
+        if scr.is_some() {
+            *fade = crate::interact::Fade::new();
+            Vec::new()
+        } else {
+            let scheme = s.scheme;
+            fade.frame(now, None, false, |at, size| interact_key(scheme, at, size))
+        }
+    };
+    // What the game has greyed (screens::Cond), read every pass.
+    crate::screens::refresh(h);
+    // A new screen: the box goes to its first button the game has enabled;
+    // with a controller the cursor hides.
+    let name = scr.map(|x| x.name);
+    if name != s.screen {
+        s.presses_done();
+        // The key that pressed "Take" or "Retry" does nothing on what it led to until
+        // it is let go.
+        let held = |k: Option<Kind>| matches!(k, Some(Kind::Round | Kind::Credits | Kind::Unlocked));
+        if matches!(s.screen, Some("take" | "dead" | "results")) || held(kind) || s.held_screen {
+            s.stale_keys = s.keys.clone();
+            s.stale_pad = s.pad.clone();
+        }
+        // The phone opened, or its Map did or went: nothing held moves the
+        // Map or a list, or changes the floor.
+        let phone = name.is_some_and(|n| n.starts_with("phone: "));
+        if (phone && s.screen.is_none()) || map || s.screen == Some(crate::screens::PHONE_MAP.name) {
+            s.all_stale();
+            s.stale_stick = dead_zone(s.stick) != (0.0, 0.0);
+        }
+        s.held_screen = held(kind);
+        s.screen = name;
+        s.focus = if confirm_dialog {
+            // Yes / No: never on Yes by itself.
+            list.last().map(|b| b.name)
+        } else {
+            let start = crate::menus::start().filter(|_| own_rows).and_then(|n| list.iter().find(|b| b.name == n));
+            start.or(list.iter().find(|b| crate::screens::enabled(b))).or(list.first()).map(|b| b.name)
+        };
+        if s.scheme == Scheme::Controller {
+            s.cursor = false;
+        }
+        if kind != Some(Kind::Title) {
+            s.quit = None;
+        }
+        log_input(|| format!("menu: screen {}, frame {frame}", name.unwrap_or("(unknown)")));
+    }
+    // Rows read from the game: the first one, once they are there.
+    if own_rows && !s.focus.is_some_and(|n| list.iter().any(|b| b.name == n)) {
+        // (Select stage: the one picked before.)
+        let start = crate::menus::start().and_then(|n| list.iter().find(|b| b.name == n));
+        s.focus = start.or(list.first()).map(|b| b.name);
+    }
+    if saves.is_none() {
+        s.list_press = None;
+    } else if crate::menus::scroll() != s.list_scroll {
+        // Scrolled under a resting pointer: the box goes to the row there.
+        s.list_scroll = crate::menus::scroll();
+        if s.cursor {
+            s.hover = s.mouse_at;
+        }
+    }
+    // Never on a button the game has greyed (it can grey one after the
+    // screen opened): the first enabled one instead.
+    if let Some(b) = s.focus.and_then(|n| list.iter().find(|b| b.name == n)) {
+        if !crate::screens::enabled(b) {
+            if let Some(first) = list.iter().find(|b| crate::screens::enabled(b)) {
+                s.focus = Some(first.name);
+            }
+        }
+    }
+    // Items: the box is on the game's own selection, wherever that is (none
+    // while the list is dragged, or with no items).
+    if items {
+        s.focus = list.first().map(|b| b.name);
+    }
+    // The box moving makes the game's list sound (ui_highlight), as its
+    // own lists do (0xa6cae); a key press that can't move it, ui_dud.
+    let was = s.focus;
+    // The right stick moves the pointer (the OS cursor), from the box's
+    // right end when it was hidden.
+    let (rx, ry) = s.rstick;
+    if (rx * rx + ry * ry).sqrt() > DEAD_ZONE {
+        let cur = s.focus.and_then(|n| list.iter().find(|b| b.name == n));
+        let mut p = match (s.cursor, s.mouse_at, cur) {
+            (true, Some(p), _) => p,
+            (_, _, Some(b)) => (b.rect[0] + b.rect[2] - 10.0, b.centre().1),
+            (_, Some(p), None) => p,
+            _ => (240.0, 160.0),
+        };
+        if s.cursor {
+            p = ((p.0 + rx * POINTER_SPEED * dt).clamp(0.0, 479.0), (p.1 + ry * POINTER_SPEED * dt).clamp(0.0, 319.0));
+        }
+        s.cursor = true;
+        s.by_stick = true;
+        s.moved = now;
+        s.mouse_at = Some(p);
+        s.hover = Some(p);
+        warp(h, s, p);
+    }
+    if s.quit.is_some() {
+        quit_dialog(h, s, frame, now);
+        return;
+    }
+    if kind == Some(Kind::Take) {
+        take_screen(h, s, frame);
+        return;
+    }
+    if kind == Some(Kind::Dead) {
+        dead_screen(h, c, s, frame);
+        return;
+    }
+    if kind == Some(Kind::Results) {
+        results_screen(h, c, s, frame);
+        return;
+    }
+    if kind == Some(Kind::Round) {
+        round_screen(h, s, frame, now);
+        return;
+    }
+    if let Some(Kind::Credits | Kind::Unlocked) = kind {
+        bar_screen(h, c, s, frame, scr, pointer);
+        return;
+    }
+    // A cutscene with timed circles: no Next / Skip (it can't be skipped);
+    // the directions hit the circles.
+    if kind == Some(Kind::Story) && crate::qte::scene_has_circles(h) {
+        qte_scene(h, s, frame, scr, pointer);
+        return;
+    }
+    // The pointer moved over a button: the box goes there (only while it
+    // moves: a D-pad choice stands with the pointer resting elsewhere).
+    if let Some(p) = s.hover.take() {
+        if let Some(b) = list.iter().find(|b| inside(b.rect, p) && crate::screens::enabled(b)) {
+            s.focus = Some(b.name);
+        }
+    }
+    // A save list: the wheel scrolls it; the box stays on a row in sight.
+    if saves.is_some() && !list.is_empty() {
+        if s.wheel != 0 {
+            crate::menus::wheel(-s.wheel);
+        }
+        if let Some(n) = s.focus.and_then(|n| list.iter().position(|b| b.name == n)) {
+            s.focus = Some(list[crate::menus::in_sight(n)].name);
+        }
+    }
+    let cur = s.focus.and_then(|n| list.iter().find(|b| b.name == n)).copied();
+    // Direction: a press moves once, holding repeats; it hides the cursor.
+    let dir = menu_dir(s);
+    // The Map moves as long as they are held; a note turns a page a press.
+    crate::pda::set_way(if map { map_way(s) } else { (0.0, 0.0) });
+    crate::pda::set_pointer(s.mouse_at.filter(|_| map && s.cursor));
+    if map || note {
+        let (back, on) = if map {
+            let (up, dn) = floor_keys(s);
+            (pressed(s, "floor down", dn), pressed(s, "floor up", up))
+        } else {
+            let back = down(s, &[K::Q, K::PageUp], &[Button::LeftShoulder]);
+            let on = down(s, &[K::E, K::PageDown], &[Button::RightShoulder]);
+            let (back, on) = (pressed(s, "page back", back), pressed(s, "page on", on));
+            (back || (dir.0 < 0 && dir != s.nav_dir), on || (dir.0 > 0 && dir != s.nav_dir))
+        };
+        s.nav_dir = dir;
+        if back || on {
+            log_input(|| format!("menu: {} {}, frame {frame}", if map { "floor" } else { "note page" }, if on { "up" } else { "down" }));
+            s.cursor = false;
+            crate::pda::turn(if on { 1 } else { -1 });
+        }
+    } else if dir == (0, 0) {
+        s.nav_dir = dir;
+    } else if dir != s.nav_dir || now >= s.nav_next {
+        let fresh = dir != s.nav_dir;
+        s.nav_next = now + if dir != s.nav_dir { NAV_DELAY } else { NAV_REPEAT };
+        s.nav_dir = dir;
+        s.cursor = false;
+        let next = match saves {
+            // By its order: the rows out of sight count too.
+            Some(_) => cur.filter(|_| dir.1 != 0).and_then(|b| jump(list, b.name, dir.1)),
+            None => cur.and_then(|b| step(list, b.centre(), dir.0, dir.1)),
+        };
+        // Items: the game's own selection moves, with its sounds (past an
+        // end its "can't" sound, once a press).
+        if items && dir.1 != 0 && (fresh || can_move(dir.1, &item_rows)) {
+            log_input(|| format!("menu: items {}, frame {frame}", if dir.1 > 0 { "down" } else { "up" }));
+            crate::phone::move_selection(dir.1);
+        }
+        // Settings: Left / Right on a slider move it a level.
+        let slider = cur.filter(|_| dir.0 != 0 && scr.is_some_and(|x| x.adjust)).and_then(|b| crate::sliders::of(b.name));
+        let slid = slider.is_some_and(|i| crate::sliders::can_move(i, dir.0));
+        if let Some(i) = slider.filter(|_| slid) {
+            crate::sliders::move_by(i, dir.0);
+        }
+        s.focus = match (next, cur) {
+            (Some(b), _) | (None, Some(b)) => Some(b.name),
+            (None, None) => list.iter().find(|b| crate::screens::enabled(b)).map(|b| b.name),
+        };
+        if s.focus == was && fresh && !slid && !(items && dir.1 != 0 && item_rows.count > 0) {
+            crate::sound::play(crate::sound::DUD);
+        }
+    }
+    // A save list's Q / E, LB / RB: five rows, to its ends.
+    let long = saves.is_some() && list.len() > crate::menus::SHOWN;
+    if saves.is_some() {
+        let up = down(s, &[K::Q, K::PageUp], &[Button::LeftShoulder]);
+        let dn = down(s, &[K::E, K::PageDown], &[Button::RightShoulder]);
+        for (on, which, by) in [(up, "page back", -1), (dn, "page on", 1)] {
+            if pressed(s, which, on) && long {
+                s.cursor = false;
+                match s.focus.and_then(|n| jump(list, n, by * crate::menus::SHOWN as i32)) {
+                    Some(b) => {
+                        log_input(|| format!("menu: page to {}, frame {frame}", b.name));
+                        s.focus = Some(b.name);
+                    }
+                    None => crate::sound::play(crate::sound::DUD),
+                }
+            }
+        }
+        // Moved by a key: the row comes wholly into sight.
+        if s.focus != was && !s.cursor {
+            if let Some(n) = s.focus.and_then(|n| list.iter().position(|b| b.name == n)) {
+                crate::menus::show(n);
+                s.list_scroll = crate::menus::scroll();
+            }
+        }
+    }
+    if s.focus != was && was.is_some() && !items {
+        crate::sound::play(crate::sound::HIGHLIGHT);
+    }
+    // An arrow of the Items page held with the mouse: on it, and while there
+    // are rows that way.
+    if !items {
+        s.arrow = None;
+    } else if let Some((by, at)) = s.arrow {
+        if now >= at && s.mouse_at.and_then(items_arrow) == Some(by) && can_move(by, &item_rows) {
+            crate::phone::move_selection(by);
+            s.arrow = Some((by, now + NAV_REPEAT));
+        }
+    }
+    if items && s.wheel != 0 && can_move(-s.wheel.signum(), &item_rows) {
+        crate::phone::move_selection(-s.wheel.signum());
+    }
+    s.wheel = 0;
+    let cur = s.focus.and_then(|n| list.iter().find(|b| b.name == n)).copied();
+    let pages = scr.and_then(|x| x.pages);
+    // E is Select except where it turns pages (the phone, the save lists).
+    let shown = if pages.is_some() || saves.is_some() { Confirm::Enter } else { Confirm::E };
+    let confirm = down(s, confirm_keys(shown), &[Button::A]);
+    if pressed(s, "confirm", confirm) {
+        s.cursor = false;
+        if items && !keys && item_rows.count == 0 {
+            crate::sound::play(crate::sound::DUD);
+        }
+        let target = cur.filter(|_| !keys).or(scr.and_then(|x| x.next));
+        if let Some(b) = target {
+            log_input(|| format!("menu: press {}, frame {frame}", b.name));
+            match list.iter().position(|x| live.is_some() && x.name == b.name) {
+                Some(_) if own_rows => {
+                    if let Some(x) = scr {
+                        crate::menus::choose(x, b.name);
+                    }
+                }
+                // The phone's lists: chosen in the game itself (phone.rs).
+                Some(row) => crate::phone::choose(row),
+                None => queue_press(s, frame, &b),
+            }
+        }
+    }
+    // Back: Esc / Backspace / B, a right click; the phone also Tab / Y /
+    // Start (they opened it).
+    // Over the Items page (its actions, a dialog) Tab closes the phone: the
+    // game only goes back a page at a time, so each page in turn.
+    let phone_page = name.is_some_and(|n| n.starts_with("phone: "));
+    let shut = phone_page && pages.is_none() && {
+        let on = down(s, &[K::Tab], &phone_buttons());
+        pressed(s, "shut", on)
+    };
+    if let (Some((page, f)), Some(n)) = (s.closing, name.filter(|_| phone_page)) {
+        if frame > f + 120 {
+            s.closing = None;
+        } else if n != page && s.taps.is_empty() {
+            if let Some(b) = scr.and_then(|x| x.back) {
+                queue_press(s, frame, &b);
+                s.closing = Some((n, frame));
+            }
+        }
+    } else {
+        s.closing = None;
+    }
+    if shut {
+        if let Some(b) = scr.and_then(|x| x.back) {
+            log_input(|| format!("menu: close the phone, frame {frame}"));
+            queue_press(s, frame, &b);
+            s.closing = name.map(|n| (n, frame));
+        }
+    }
+    let mut back_pad = vec![Button::B];
+    let mut back_keys = vec![K::Escape, K::Backspace];
+    if pages.is_some() {
+        back_pad.extend(phone_buttons());
+        back_keys.push(K::Tab);
+    }
+    let back = down(s, &back_keys, &back_pad);
+    let right_click = std::mem::take(&mut s.right_click);
+    if pressed(s, "back", back) || right_click {
+        if kind == Some(Kind::Title) {
+            // The title: "Quit game?" (keys only; a right click never opens it).
+            if !right_click {
+                log_input(|| format!("menu: quit dialog, frame {frame}"));
+                s.quit = Some(Quit { yes: false, open: true, since: now, leave: false });
+                s.dialog_click = None;
+                quit_dialog(h, s, frame, now);
+                return;
+            }
+        } else if let Some(b) = scr.and_then(|x| x.back) {
+            log_input(|| format!("menu: back {}, frame {frame}", b.name));
+            queue_press(s, frame, &b);
+        }
+    }
+    if let Some((prev, next)) = pages {
+        let back_page = down(s, &[K::Q, K::PageUp], &[Button::LeftShoulder]);
+        let fwd_page = down(s, &[K::E, K::PageDown], &[Button::RightShoulder]);
+        for (on, which, b) in [(back_page, "page back", prev), (fwd_page, "page on", next)] {
+            if pressed(s, which, on) {
+                log_input(|| format!("menu: {}, frame {frame}", b.name));
+                queue_press(s, frame, &b);
+            }
+        }
+    }
+    play_taps(h, c, s, frame);
+    // The actions rail: what this screen has.
+    let mut acts = Vec::new();
+    let enabled = if items { item_rows.count } else { list.iter().filter(|b| crate::screens::enabled(b)).count() };
+    match kind {
+        Some(Kind::Menu) | Some(Kind::Title) => {
+            if enabled >= 2 || map {
+                acts.push(Act::Move(if items { "ud" } else if map { "udlr" } else { move_arms(list) }));
+            }
+            if pages.is_some() || long {
+                acts.push(Act::Page);
+            }
+            if scr.is_some_and(|x| x.adjust) {
+                acts.push(Act::Adjust);
+            }
+            if enabled > 0 && !keys {
+                acts.push(if log { Act::Read } else { Act::Select(shown) });
+            }
+            if kind == Some(Kind::Title) {
+                acts.push(Act::Quit);
+            } else if note {
+                acts.push(Act::Close);
+            } else if scr.is_some_and(|x| x.back.is_some()) {
+                acts.push(Act::Back);
+            }
+        }
+        // The radio's keys are under its buttons (take.rs `radio`).
+        Some(Kind::Radio | Kind::Take | Kind::Dead | Kind::Results | Kind::Round | Kind::Credits | Kind::Unlocked) => {}
+        Some(Kind::Story) => {
+            acts.push(Act::Next);
+            if scr.is_some_and(|x| x.back.is_some()) {
+                acts.push(Act::Skip);
+            }
+        }
+        None => {}
+    }
+    let mut ui = prompt_ui;
+    let prompt = 0..ui.len();
+    ui.extend(actions::rail(s.scheme, &acts, actions::BOTTOM));
+    let notice_at = ui.len();
+    ui.extend(notice::frame(now, pads(h)));
+    let radio = kind == Some(Kind::Radio);
+    let focus = if radio {
+        s.mouse_at.filter(|_| s.cursor).and_then(|p| crate::take::radio_at(p, frame)).map(crate::take::radio_box)
+    } else {
+        cur.map(|b| b.rect)
+    };
+    crate::menus::built(scr, s.focus);
+    show(h, s, ui, notice_at, if radio { UiFor::Radio } else { UiFor::Menu }, focus, prompt, pointer);
+}
+
+/// The "Quit game?" dialog over the title (mock 3): its keys and drawing.
+fn quit_dialog(h: &mut Host, s: &mut State, frame: u64, now: f64) {
+    let Some(q) = s.quit.as_mut() else { return };
+    let fade = ((now - q.since) / QUIT_FADE).clamp(0.0, 1.0) as f32;
+    let a = if q.open { fade } else { 1.0 - fade };
+    if !q.open && fade >= 1.0 {
+        if q.leave {
+            if let Some(g) = h.gfx.as_mut() {
+                g.window.quit = true;
+            }
+        }
+        s.quit = None;
+        s.taps.clear();
+        menu_ui_only(h, s, now);
+        return;
+    }
+    let mut choose: Option<bool> = None;
+    if q.open {
+        // Left / right move the box (a press each: no repeats).
+        let dir = menu_dir(s);
+        let q = s.quit.as_mut().unwrap();
+        let before = q.yes;
+        if dir.0 != 0 && dir.0 != s.nav_dir.0 {
+            q.yes = dir.0 < 0;
+            s.cursor = false;
+        }
+        s.nav_dir = dir;
+        // The mouse takes the box only when it moves over a button.
+        if let Some(p) = s.hover.take() {
+            if inside(QUIT_YES, p) {
+                q.yes = true;
+            } else if inside(QUIT_NO, p) {
+                q.yes = false;
+            }
+        }
+        if let Some(p) = s.dialog_click.take() {
+            if inside(QUIT_YES, p) {
+                choose = Some(true);
+            } else if inside(QUIT_NO, p) {
+                choose = Some(false);
+            }
+        }
+        let yes = q.yes;
+        if yes != before {
+            crate::sound::play(crate::sound::HIGHLIGHT);
+        }
+        let confirm = down(s, confirm_keys(Confirm::E), &[Button::A]);
+        if pressed(s, "confirm", confirm) {
+            choose = Some(yes);
+        }
+        let back = down(s, &[K::Escape, K::Backspace], &[Button::B]);
+        if pressed(s, "back", back) || std::mem::take(&mut s.right_click) {
+            choose = Some(false);
+        }
+    }
+    match choose {
+        Some(true) => {
+            log_input(|| format!("menu: quit (Yes), frame {frame}"));
+            crate::sound::play(crate::sound::SELECT);
+            let q = s.quit.as_mut().unwrap();
+            q.open = false;
+            q.since = now;
+            q.leave = true;
+        }
+        Some(false) => {
+            log_input(|| format!("menu: quit dialog closed (No), frame {frame}"));
+            crate::sound::play(crate::sound::BACK);
+            let q = s.quit.as_mut().unwrap();
+            q.open = false;
+            q.since = now;
+        }
+        None => {}
+    }
+    let q = s.quit.as_ref().unwrap();
+    let mut ui = Vec::new();
+    ui.push(Ui::Rect([0.0, 0.0, 480.0, 320.0], rgba(INK, 0.66 * a)));
+    let [x, y, w, hh] = QUIT_PANEL;
+    ui.push(Ui::Rect(QUIT_PANEL, rgba(INK, 0.95 * a)));
+    for r in [[x, y, w, 0.8], [x, y + hh - 0.8, w, 0.8], [x, y, 0.8, hh], [x + w - 0.8, y, 0.8, hh]] {
+        ui.push(Ui::Rect(r, rgba(ACCENT, 0.9 * a)));
+    }
+    // Corner tabs.
+    for (cx, cy, sx, sy) in [(x, y, 1.0, 1.0), (x + w, y, -1.0, 1.0), (x, y + hh, 1.0, -1.0), (x + w, y + hh, -1.0, -1.0)] {
+        let hx = if sx > 0.0 { cx } else { cx - 8.0 };
+        let hy = if sy > 0.0 { cy } else { cy - 2.0 };
+        ui.push(Ui::Rect([hx, hy, 8.0, 2.0], rgba(ACCENT_HI, a)));
+        let vx = if sx > 0.0 { cx } else { cx - 2.0 };
+        let vy = if sy > 0.0 { cy } else { cy - 5.0 };
+        ui.push(Ui::Rect([vx, vy, 2.0, 5.0], rgba(ACCENT_HI, a)));
+    }
+    let centred = |ui: &mut Vec<Ui>, text: &str, cy: f32, size: f32, col: [f32; 3]| {
+        let lw = crate::gfx::label_width(text, size);
+        ui.push(Ui::Label((240.0 - lw / 2.0, cy), text.into(), size, rgba(col, a)));
+    };
+    centred(&mut ui, "QUIT", y + 16.0, 16.0, ACCENT_HI);
+    ui.push(Ui::Rect([x + 14.0, y + 27.0, w - 28.0, 0.8], rgba(ACCENT_HI, 0.5 * a)));
+    centred(&mut ui, "Quit game?", y + 46.0, 22.0, WHITE);
+    for (r, text) in [(QUIT_YES, "Yes"), (QUIT_NO, "No")] {
+        ui.push(Ui::Rect(r, rgba(BODY, 0.9 * a)));
+        for e in [[r[0], r[1], r[2], 0.8], [r[0], r[1] + r[3] - 0.8, r[2], 0.8], [r[0], r[1], 0.8, r[3]], [r[0] + r[2] - 0.8, r[1], 0.8, r[3]]] {
+            ui.push(Ui::Rect(e, rgba(ACCENT, 0.85 * a)));
+        }
+        let lw = crate::gfx::label_width(text, 18.0);
+        ui.push(Ui::Label((r[0] + r[2] / 2.0 - lw / 2.0, r[1] + r[3] / 2.0), text.into(), 18.0, rgba(WHITE, a)));
+    }
+    let acts = [Act::Move("lr"), Act::Select(Confirm::E), Act::Back];
+    ui.extend(actions::rail(s.scheme, &acts, actions::BOTTOM).into_iter().map(|u| u.faded(a)));
+    let focus = (a > 0.5).then_some(if q.yes { QUIT_YES } else { QUIT_NO });
+    let notice_at = ui.len();
+    ui.extend(notice::frame(now, pads(h)));
+    show(h, s, ui, notice_at, UiFor::Menu, focus, 0..0, true);
+}
+
+/// The frame the dialog closed on: the notice alone until the next pass
+/// draws the title's rail and box again.
+fn menu_ui_only(h: &mut Host, s: &State, now: f64) {
+    let ui = notice::frame(now, pads(h));
+    show(h, s, ui, 0, UiFor::Menu, None, 0..0, true);
+}
+
+fn pads(h: &Host) -> usize {
+    h.gfx.as_ref().map_or(0, |g| g.window.pad_count())
+}
+
+/// Gameplay's own drawing: the game's "?" and its prompt in the top left
+/// corner, the interact prompt, the controls picture and the notice.
+fn gameplay_ui(h: &mut Host, s: &mut State, frame: u64) {
+    let now = h.ui.now();
+    hud::set_mode(hud::Mode::Gameplay);
+    let mut ui = Vec::new();
+    // The notice's icon is drawn in the same corner: the "?" gives way to it
+    // (gone by half its fade), its key stays.
+    let help_a = (1.0 - 2.0 * notice::icon_shown(now)).max(0.0);
+    if help_a > 0.0 {
+        ui.push(Ui::Icon(HELP_ICON, HELP_CELL, rgba(WHITE, 0.8 * help_a)));
+    }
+    ui.extend(actions::prompt(s.scheme, "F1", Pad::View, HELP_PROMPT_AT, actions::PROMPT));
+    // Interact (mock 7): the game's icon centred low with "label [key]"
+    // under it; the game's right-edge icon is hidden meanwhile (hud.rs).
+    // Only while the game names the action: when it stops (the action used,
+    // walked away) the signal still holds for a few frames with no id, and
+    // the prompt fades out as it was (label, layout).
+    let id = crate::action::id();
+    let offered = (gamestate::action(frame) && id != 0)
+        .then(|| crate::interact::look(id).unwrap_or(crate::interact::Look { cell: hud::action_cell().unwrap_or((1, 0)), label: None, urgent: false }));
+    hud::set_action_prompt(offered.is_some());
+    // The game's in-level message ("The door appears to be locked...") sits
+    // where the prompt is: no prompt while it is up (also dropped at draw
+    // time, gfx.rs, as this pass lags the game's draw), then it fades in.
+    let message = gamestate::message_up(frame);
+    // E / A did the action: the prompt fades out from the press while the
+    // game still offers the same one. It may come back: the game offered
+    // something else, opened its message (a locked door: the prompt returns
+    // when the message closes), or still offers the same action after
+    // USED_HOLD frames (nothing happened).
+    if let Some((uid, f)) = s.used {
+        if offered.is_none() || id != uid || message || frame > f + USED_HOLD {
+            s.used = None;
+        }
+    }
+    let offered = offered.filter(|_| s.used.is_none());
+    // The controls picture (F1) is drawn over the running game: the prompt
+    // would show faintly through its dim. Gone at once while it is up (as on
+    // the phone), fading in afresh when it closes with the action offered.
+    // The same pass toggles F1 before this, so the first picture frame has
+    // no prompt.
+    // The take screen's buttons fade out at the same place.
+    let hidden = message || controls::shown() || crate::take::visible();
+    let scheme = s.scheme;
+    let mut fade = INTERACT.lock().unwrap();
+    let start = ui.len();
+    ui.extend(fade.frame(now, offered, hidden, |at, size| interact_key(scheme, at, size)));
+    let prompt = start..ui.len();
+    ui.extend(controls::frame(now, s.scheme));
+    let notice_at = ui.len();
+    ui.extend(notice::frame(now, pads(h)));
+    drop(fade);
+    show(h, s, ui, notice_at, UiFor::Gameplay, None, prompt, false);
+}
+
+/// Frames the prompt stays faded out after E / A while the game still offers
+/// the same action (0.5 s; the ladder's climb started 5 frames after E).
+const USED_HOLD: u64 = 30;
+
+/// The interact prompt's key: [E] or the device's A.
+fn interact_key(scheme: Scheme, at: (f32, f32), size: f32) -> Vec<Ui> {
+    actions::prompt(scheme, "E", Pad::Face("A"), at, size)
+}
+
+/// The centred interact prompt's fades (interact.rs).
+static INTERACT: Mutex<crate::interact::Fade> = Mutex::new(crate::interact::Fade::new());
+
+/// Window events and scripted input: called by the run loop on every pass.
+pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
+    let mut guard = STATE.lock().unwrap();
+    let s = guard.get_or_insert_with(State::default);
+    let frame = h.gfx.as_ref().map_or(0, |g| g.frames);
+    let now = h.ui.now();
+    crate::ctl::pump(h, frame);
+    let in_game = gamestate::in_gameplay(frame) && !crate::take::up(frame) && !crate::dead::up(frame) && !crate::results::up(frame) && !crate::round::up(frame);
+    let captured = h.gfx.as_ref().is_some_and(|g| g.window.relative());
+    s.keys_before = s.keys.clone();
+    s.pad_before = s.pad.clone();
+    if h.gfx.is_some() {
+        events.extend(due_script(h, frame));
+    }
+    for e in events {
+        match e {
+            Input::Key(k, true, _) => {
+                INPUT_LOG.lock().unwrap().keys += 1;
+                notice::used(Scheme::Keyboard, now);
+                log_input(|| format!("key {} down, frame {frame}", k.name()));
+                s.cursor = false;
+                if matches!(k, K::S | K::Down) && !shift_down(s) && s.back_taps.press(now) {
+                    s.turn = true;
+                }
+                // Shift + a direction (either pressed second): a step or the turn.
+                if in_game {
+                    s.dodge = dodge_key(s, k).or(s.dodge);
+                }
+                s.keys.insert(k);
+            }
+            Input::Key(k, false, _) => {
+                s.keys.remove(&k);
+            }
+            Input::Pad(b, true) => {
+                INPUT_LOG.lock().unwrap().buttons += 1;
+                s.cursor = false;
+                notice::used(Scheme::Controller, now);
+                log_input(|| format!("controller {b:?} down, frame {frame}"));
+                // D-pad down turns at each press (below): no double tap.
+                if in_game {
+                    let a = match b {
+                        Button::DPadUp => Some(11),
+                        Button::DPadDown => Some(12),
+                        Button::DPadLeft => Some(13),
+                        Button::DPadRight => Some(14),
+                        _ => None,
+                    };
+                    s.dodge = a.or(s.dodge);
+                }
+                s.pad.insert(b);
+            }
+            Input::Pad(b, false) => {
+                s.pad.remove(&b);
+            }
+            Input::Axis(a, v) => {
+                let f = (v as f32 / 32767.0).abs();
+                let trigger = matches!(a, Axis::TriggerLeft | Axis::TriggerRight);
+                if (trigger && f > 0.5) || (!trigger && f > DEAD_ZONE) {
+                    notice::used(Scheme::Controller, now);
+                }
+                // The left stick hides the pointer, as the D-pad (the right
+                // one moves it).
+                if f > DEAD_ZONE && !matches!(a, Axis::RightX | Axis::RightY) {
+                    s.cursor = false;
+                }
+                axis(s, a, v);
+                if matches!(a, Axis::LeftX | Axis::LeftY) && s.flick.sample(s.stick, DEAD_ZONE, now) {
+                    s.turn = true;
+                }
+            }
+            Input::RightMouse(d) => {
+                // A click is the button going down, not still down.
+                let fresh = d && !s.right_mouse;
+                s.right_mouse = d;
+                if fresh && !in_game {
+                    s.right_click = true;
+                }
+                notice::used(Scheme::Keyboard, now);
+            }
+            Input::Hover(x, y) => {
+                // The port's own cursor move (right stick) is not the user's.
+                if s.warped.take().is_some_and(|w| (w.0 - x).abs() < 1.5 && (w.1 - y).abs() < 1.5) {
+                    continue;
+                }
+                // Captured, or the moves of letting the mouse go.
+                if captured {
+                    continue;
+                }
+                if let Some((t, (cx, cy))) = s.freed {
+                    if now - t < 0.1 || ((x - cx).abs() < 3.0 && (y - cy).abs() < 3.0) {
+                        continue;
+                    }
+                    s.freed = None;
+                }
+                s.by_stick = false;
+                s.moved = now;
+                s.hover = touch::window_to_landscape(h, x, y);
+                s.mouse_at = s.hover;
+                s.cursor = true;
+            }
+            Input::MouseDelta(x, y) => {
+                s.mouse_delta.0 += x;
+                s.mouse_delta.1 += y;
+            }
+            Input::Wheel(n) => {
+                notice::used(Scheme::Keyboard, now);
+                s.wheel += n;
+            }
+            Input::Mouse(p, x, y) => {
+                notice::used(Scheme::Keyboard, now);
+                let at = touch::window_to_landscape(h, x, y);
+                if !in_game && !captured {
+                    s.hover = at;
+                    s.mouse_at = at;
+                    s.cursor = true;
+                    s.by_stick = false;
+                    s.moved = now;
+                }
+                // A touch the game has always ends, whatever is up by then: a
+                // click that closed a screen on its press never did, and the
+                // next one was lost (the take screen's X, the phone,
+                // 2026-12-14).
+                let saves = gamestate::screen(frame).filter(|x| crate::menus::is_saves(x));
+                if let (Some(t), Some(a), None) = (saves, at, &s.quit) {
+                    if !in_game && list_mouse(s, t, p, a, frame) {
+                        continue;
+                    }
+                }
+                // The Story scores: the game would select an empty row too and
+                // leave it red (2026-12-16), so it gets no touch on the list.
+                if !in_game && s.quit.is_none() && p == 0 {
+                    if let (Some(x), Some(a)) = (gamestate::screen(frame), at) {
+                        if std::ptr::eq(x, &crate::screens::STORY_SCORES) && a.0 >= 62.0 {
+                            if let Some(b) = crate::menus::buttons(x).unwrap_or_default().iter().find(|b| inside(b.rect, a)) {
+                                log_input(|| format!("menu: click {}, frame {frame}", b.name));
+                                crate::menus::choose(x, b.name);
+                            }
+                            continue;
+                        }
+                    }
+                }
+                if p == 3 {
+                    s.mouse_fire = false;
+                    s.arrow = None;
+                    if let (Some(d), Some(a)) = (s.row_press.take(), at) {
+                        if (d.0 - a.0).abs() < 6.0 && (d.1 - a.1).abs() < 6.0 && gamestate::screen(frame).is_some_and(crate::phone::is_list_screen) {
+                            log_input(|| format!("menu: click the selected item, frame {frame}"));
+                            crate::phone::choose(0);
+                        }
+                    }
+                    touch::mouse(h, c, p, x, y);
+                    continue;
+                }
+                let screen = gamestate::screen(frame);
+                let is = |t: &Screen| screen.is_some_and(|x| std::ptr::eq(x, t));
+                // Left click while aiming (or with the knife out): fire /
+                // slash.
+                if p == 0 && mouse_aiming(s) && in_game {
+                    s.mouse_fire = true;
+                } else if s.mouse_fire {
+                } else if in_game || (captured && crate::take::hud_frame(frame)) {
+                    // Captured (no pointer): a click doesn't touch the HUD.
+                } else if s.quit.is_some() {
+                    // The quit dialog takes the clicks (the title under it doesn't).
+                    if p == 0 {
+                        s.dialog_click = touch::window_to_landscape(h, x, y);
+                    }
+                } else if is(&crate::screens::TAKE) || is(&crate::screens::DEAD) || is(&crate::screens::RESULTS) {
+                    // Only the port's buttons take clicks there.
+                    if p == 0 {
+                        s.low_click = at;
+                    }
+                } else if screen.is_some_and(|x| x.kind == Kind::Round) {
+                    // The port's buttons and rows; the game gets the touches
+                    // on its scrolling list only.
+                    let list = crate::round::view(h, frame).and_then(|v| v.touch);
+                    if p != 0 || at.zip(list).is_some_and(|(a, r)| inside(r, a)) {
+                        touch::mouse(h, c, p, x, y);
+                    } else {
+                        s.low_click = at;
+                    }
+                } else if let Some(b) = screen.filter(|_| p == 0).and_then(|x| bar_button(x)) {
+                    // Credits, the unlock notices: the bar's one entry.
+                    if at.is_some_and(|a| bar_rect(screen, s.scheme).is_some_and(|r| inside(r, a))) {
+                        log_input(|| format!("menu: click {}, frame {frame}", b.name));
+                        queue_hold(s, frame, &b, 6);
+                    }
+                } else if p == 0 && !at.is_some_and(|a| inside([0.0, 0.0, 480.0, 320.0], a)) {
+                    // On the black bars.
+                } else if let Some(i) = at.filter(|_| p == 0 && is(&crate::screens::RADIO)).and_then(|a| crate::take::radio_at(a, frame)) {
+                    let r = &crate::screens::RADIO;
+                    if let Some(b) = if i == crate::take::SKIP { r.back } else { r.next } {
+                        log_input(|| format!("menu: click {}, frame {frame}", b.name));
+                        queue_press(s, frame, &b);
+                    }
+                } else if let Some(b) = screen.filter(|_| p == 0 && (is(&crate::screens::SETTINGS) || is(&crate::screens::PHONE_SETTINGS))).and_then(|t| {
+                    let a = at.filter(|a| a.0 < 300.0)?;
+                    t.buttons.iter().find(|b| b.press.is_some_and(|q| q.0 > 300.0) && inside(b.rect, a))
+                }) {
+                    // On the name of Invert Y-Axis / Mirror Controls: the
+                    // game only takes the value.
+                    log_input(|| format!("menu: click {}, frame {frame}", b.name));
+                    queue_press(s, frame, b);
+                } else if let Some(by) = at.filter(|_| p == 0 && (is(&crate::screens::PHONE_MAP) || is(&crate::screens::PHONE_NOTE))).and_then(|a| crate::pda::click(h, frame, a)) {
+                    // The Map's + / - and a note's arrows; 0: nothing there.
+                    log_input(|| format!("menu: click {by:+}, frame {frame}"));
+                    if by != 0 {
+                        crate::pda::turn(by);
+                    }
+                } else if let Some(by) = at.filter(|_| p == 0 && screen.is_some_and(crate::phone::is_list_screen)).and_then(items_arrow) {
+                    // A row up / down, and again while held (`menus`).
+                    log_input(|| format!("menu: items arrow {}, frame {frame}", if by > 0 { "down" } else { "up" }));
+                    crate::phone::move_selection(by);
+                    s.arrow = Some((by, now + NAV_DELAY));
+                } else if p == 0 && screen.zip(at).is_some_and(|(x, a)| on_selected_item(x, a)) {
+                    // A click on the row selected already opens its actions
+                    // (as it ends: it may be a drag of the list).
+                    s.row_press = at;
+                    touch::mouse(h, c, p, x, y);
+                } else if p == 0 && phone_click(touch::window_to_landscape(h, x, y), frame) {
+                    // Taken (the phone's lists).
+                } else {
+                    touch::mouse(h, c, p, x, y);
+                }
+            }
+            Input::Leave => {
+                if !captured {
+                    s.cursor = false;
+                }
+            }
+            Input::Focus(on) => {
+                log_input(|| format!("window {} the keyboard focus, frame {frame}", if on { "got" } else { "lost" }));
+                s.unfocused = !on;
+                if !on {
+                    s.cursor = false;
+                    // Nothing stays held while another window has the keys.
+                    s.keys.clear();
+                    s.pad.clear();
+                    s.right_mouse = false;
+                    s.mouse_fire = false;
+                    s.stick = (0.0, 0.0);
+                    s.rstick = (0.0, 0.0);
+                    s.lt = 0.0;
+                    s.rt = 0.0;
+                    s.taps.clear();
+                    // The pad's finger lifts at its centre (no quick turn).
+                    if touch::is_down(h, STICK) {
+                        touch::finger_at(h, c, STICK, 1, STICK_CENTRE.0, STICK_CENTRE.1);
+                    }
+                    touch::lift_all(h, c);
+                    if let Some(g) = h.gfx.as_mut() {
+                        g.window.set_relative(false);
+                    }
+                    // In gameplay: the phone, so the game waits.
+                    if in_game {
+                        s.pause = true;
+                    }
+                }
+            }
+            Input::PadPlugged(false) => {
+                notice::disconnected(pads(h), now);
+                s.pad.clear();
+                s.stick = (0.0, 0.0);
+                s.rstick = (0.0, 0.0);
+                s.lt = 0.0;
+                s.rt = 0.0;
+            }
+            _ => {}
+        }
+        if c.halt != 0 {
+            return;
+        }
+    }
+    s.scheme = notice::scheme(pads(h));
+    touch::pump_script(h, c);
+    if c.halt != 0 || h.gfx.is_none() {
+        return;
+    }
+    s.stale_keys.retain(|k| s.keys.contains(k));
+    s.stale_pad.retain(|b| s.pad.contains(b));
+    s.stale_lt &= s.lt > TRIGGER_OFF;
+    s.stale_rt &= s.rt > TRIGGER_OFF;
+    s.stale_stick &= dead_zone(s.stick) != (0.0, 0.0);
+    if in_game != s.in_game {
+        s.in_game = in_game;
+        // A press that led into play (Mercenary's Retry) ends now: only the
+        // menus play the queue.
+        if in_game {
+            if let Some(&(_, 3, x, y)) = s.taps.first() {
+                touch::finger_at(h, c, PRESS, 3, x, y);
+            }
+            s.taps.clear();
+            if c.halt != 0 {
+                return;
+            }
+        }
+        log_input(|| format!("{} gameplay, frame {frame}", if in_game { "into" } else { "out of" }));
+        controls::hide();
+        s.all_stale();
+        // The stick too, out of the phone.
+        if in_game && s.screen.is_some_and(|n| n.starts_with("phone: ")) {
+            s.stale_stick = dead_zone(s.stick) != (0.0, 0.0);
+        }
+        // So does an aim held into it: the right click that left the
+        // merchant raised the gun (2026-12-16).
+        if in_game && s.right_mouse {
+            s.was.insert("aim");
+        }
+        s.screen = None;
+        s.quit = None;
+        s.right_click = false;
+        // Out of gameplay the captured mouse comes back at the window's
+        // centre (window.rs `set_relative`), hidden until it moves.
+        s.pointer_at = 0;
+        if !in_game {
+            s.mouse_at = None;
+            s.cursor = false;
+        }
+    }
+    if in_game {
+        s.closing = None;
+    }
+    crate::menus::built(None, None);
+    gameplay(h, c, s, frame, in_game);
+    if c.halt != 0 {
+        return;
+    }
+    if in_game {
+        gameplay_ui(h, s, frame);
+    } else {
+        menu(h, c, s, frame);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn items_moves_stay_on_the_list() {
+        let at = |n: usize, count: usize| crate::phone::Rows { rects: vec![], count, selected: Some(n), offset: 0.0 };
+        assert!(can_move(1, &at(0, 4)) && !can_move(-1, &at(0, 4)));
+        assert!(!can_move(1, &at(3, 4)) && can_move(-1, &at(3, 4)));
+        assert!(!can_move(1, &at(0, 1)) && !can_move(1, &Default::default()));
+    }
+
+    #[test]
+    fn phone_rows_come_from_the_game() {
+        use crate::phone::Rows;
+        let items = &crate::screens::PHONE_ITEMS;
+        assert_eq!(live_rows(items, Rows { rects: vec![], count: 4, selected: Some(2), offset: 0.0 }).len(), 1);
+        assert!(live_rows(items, Rows::default()).is_empty());
+        // Three actions (no Use): three rows, the first is the first stop.
+        let rects = vec![[58.0, 70.0, 364.0, 40.0], [58.0, 110.0, 364.0, 40.0], [58.0, 150.0, 364.0, 40.0]];
+        let v = live_rows(&crate::screens::PHONE_ACTIONS, Rows { rects, count: 3, selected: None, offset: 0.0 });
+        assert_eq!(v.len(), 3);
+        assert_eq!(v[1].rect, [58.0, 111.0, 364.0, 38.0]);
+    }
+
+    /// Reload: once a press, never under the controls picture, nor from a
+    /// press held through its close.
+    #[test]
+    fn reload_once_a_press() {
+        let mut s = State::default();
+        s.keys.insert(K::R);
+        assert!(reload_press(&mut s, false));
+        assert!(!reload_press(&mut s, false));
+        s.keys.clear();
+        assert!(!reload_press(&mut s, false));
+        s.keys.insert(K::R);
+        assert!(!reload_press(&mut s, true));
+        assert!(!reload_press(&mut s, false));
+    }
+
+    /// E confirms wherever it is the key shown and nowhere else; the others
+    /// always do.
+    #[test]
+    fn e_confirms_where_shown() {
+        for (shown, e) in [(Confirm::E, true), (Confirm::Enter, false)] {
+            let keys = confirm_keys(shown);
+            assert_eq!(keys.contains(&K::E), e);
+            assert_eq!(shown.key() == "E", e);
+            assert!([K::Return, K::KpEnter, K::Space].iter().all(|k| keys.contains(k)));
+        }
+    }
+
+    /// The press that chose "Equip" doesn't turn the page it leads to, held or
+    /// not; a new one does. One that comes with the new screen counts at once.
+    #[test]
+    fn one_press_one_screen() {
+        for (k, b) in [(K::E, Button::A), (K::Q, Button::LeftShoulder), (K::Tab, Button::Y), (K::Return, Button::RightShoulder), (K::Escape, Button::B), (K::Space, Button::Start)] {
+            let mut s = State::default();
+            let is_down = |s: &State| (down(s, &[k], &[]), down(s, &[], &[b]));
+            (s.keys, s.pad) = ([k].into(), [b].into());
+            (s.keys_before, s.pad_before) = (s.keys.clone(), s.pad.clone());
+            assert_eq!(is_down(&s), (true, true));
+            s.presses_done();
+            assert_eq!(is_down(&s), (false, false));
+            s.stale_keys.clear();
+            s.stale_pad.clear();
+            (s.keys_before, s.pad_before) = Default::default();
+            s.presses_done();
+            assert_eq!(is_down(&s), (true, true));
+        }
+        // The directions are not cut.
+        let mut s = State::default();
+        (s.keys, s.pad) = ([K::Down].into(), [Button::DPadUp].into());
+        (s.keys_before, s.pad_before) = (s.keys.clone(), s.pad.clone());
+        s.presses_done();
+        assert!(s.stale_keys.is_empty() && s.stale_pad.is_empty());
+    }
+
+    /// Held while dying: nothing; let go and pressed again: once.
+    #[test]
+    fn dead_screen_needs_a_new_press() {
+        use crate::dead::Act::{Quit, Retry};
+        for (k, a) in [(K::E, Retry), (K::Space, Retry), (K::Return, Retry), (K::Escape, Quit), (K::Backspace, Quit)] {
+            let mut s = State::default();
+            s.keys.insert(k);
+            s.right_click = true;
+            dead_opened(&mut s);
+            assert_eq!(dead_keys(&mut s), None);
+            s.keys.clear();
+            s.stale_keys.clear();
+            assert_eq!(dead_keys(&mut s), None);
+            s.keys.insert(k);
+            assert_eq!(dead_keys(&mut s), Some(a));
+            assert_eq!(dead_keys(&mut s), None);
+        }
+        let mut s = State::default();
+        s.pad.insert(Button::A);
+        dead_opened(&mut s);
+        assert_eq!(dead_keys(&mut s), None);
+        s.pad.insert(Button::B);
+        assert_eq!(dead_keys(&mut s), Some(Quit));
+    }
+
+    #[test]
+    fn shift_and_a_direction_step_once() {
+        let mut s = State::default();
+        // Direction pressed with Shift held, either Shift.
+        for (sh, k, a) in [(K::LShift, K::W, 11), (K::RShift, K::S, 12), (K::LShift, K::A, 13), (K::LShift, K::D, 14)] {
+            s.keys = [sh].into();
+            assert_eq!(dodge_key(&s, k), Some(a));
+        }
+        // Shift pressed with the direction held.
+        s.keys = [K::A].into();
+        assert_eq!(dodge_key(&s, K::LShift), Some(13));
+        // No Shift, the arrows, a second Shift: nothing.
+        s.keys.clear();
+        assert_eq!(dodge_key(&s, K::W), None);
+        s.keys = [K::LShift].into();
+        assert_eq!(dodge_key(&s, K::Up), None);
+        s.keys = [K::LShift, K::D].into();
+        assert_eq!(dodge_key(&s, K::RShift), None);
+        // Held from before (another screen): no step.
+        s.keys = [K::LShift].into();
+        s.stale_keys = [K::LShift].into();
+        assert_eq!(dodge_key(&s, K::S), None);
+        s.keys = [K::S].into();
+        s.stale_keys = [K::S].into();
+        assert_eq!(dodge_key(&s, K::LShift), None);
+        // With Shift W A S D don't move; the arrows still do.
+        let mut s = State::default();
+        s.keys = [K::LShift, K::W].into();
+        assert_eq!(direction(&mut s, false, 0.0), (0.0, 0.0));
+        s.keys.insert(K::Up);
+        assert_eq!(direction(&mut s, false, 0.0), (0.0, -1.0));
+    }
+
+    #[test]
+    fn step_goes_down_the_title_menu() {
+        let list = crate::screens::TITLE.buttons;
+        let from = list[1].centre();
+        assert_eq!(step(list, from, 0, 1).map(|b| b.name), Some(list[2].name));
+        assert_eq!(step(list, from, 0, -1).map(|b| b.name), Some(list[0].name));
+        assert!(step(list, list[4].centre(), 0, 1).is_none());
+    }
+
+    #[test]
+    fn interact_ignored_under_the_controls_picture() {
+        let mut s = State::default();
+        // Pressed with the picture up: nothing, held on, nothing.
+        s.keys.insert(K::E);
+        assert!(!interact_press(&mut s, true));
+        assert!(!interact_press(&mut s, true));
+        // Still held after the picture closes: nothing until let go.
+        assert!(!interact_press(&mut s, false));
+        s.keys.remove(&K::E);
+        assert!(!interact_press(&mut s, false));
+        // A fresh press acts, once.
+        s.keys.insert(K::E);
+        assert!(interact_press(&mut s, false));
+        assert!(!interact_press(&mut s, false));
+        // The pad's A the same.
+        s.keys.remove(&K::E);
+        interact_press(&mut s, false);
+        s.pad.insert(Button::A);
+        assert!(!interact_press(&mut s, true));
+        assert!(!interact_press(&mut s, false));
+        s.pad.remove(&Button::A);
+        interact_press(&mut s, false);
+        s.pad.insert(Button::A);
+        assert!(interact_press(&mut s, false));
+    }
+
+    #[test]
+    fn save_list_jumps_stop_at_the_ends() {
+        let list: Vec<Btn> = ["1", "2", "3", "4", "5", "6", "7"].into_iter().map(|name| Btn { name, rect: [0.0; 4], press: None, when: None }).collect();
+        let to = |from: &str, by: i32| jump(&list, from, by).map(|b| b.name);
+        assert_eq!((to("1", 5), to("6", 5), to("7", 5)), (Some("6"), Some("7"), None));
+        assert_eq!((to("7", -5), to("2", -5), to("1", -1)), (Some("2"), Some("1"), None));
+    }
+
+    #[test]
+    fn rail_arms() {
+        assert_eq!(move_arms(crate::screens::TITLE.buttons), "ud");
+        assert_eq!(move_arms(crate::screens::PHONE_ITEMS.buttons), "ud");
+    }
+}
