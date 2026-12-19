@@ -7,8 +7,10 @@ toolchain of the [Resident Evil: Mercenaries VS.](https://github.com/albertoha94
 
 | System | Status |
 |---|---|
-| Windows | ✅ Runs (beta) |
-| macOS, Linux, Steam Deck | ⚠️ Not tested: can be built from source (`tools/build-unix.sh`) |
+| Windows | ✅ Runs: release `.zip`, or built from source |
+| macOS (Apple Silicon) | ✅ Runs: release `.dmg`, or built from source (`tools/build-unix.sh`) |
+| Steam Deck (SteamOS) | ✅ Runs: release `.AppImage`, or built from source (`tools/build-unix.sh`) |
+| Other Linux (x86_64) | ⚠️ Not tested: the same `.AppImage` |
 
 **This repository contains no part of the game.** You need your own `.ipa`: see "Playing it" below.
 
@@ -26,7 +28,7 @@ it yet, please report what you find.
 | Saves kept across restarts | ✅ Tested |
 | Full screen by default; **Alt+Enter** switches to a window; `--windowed` | ✅ Tested |
 | Leaving the window in gameplay (Alt+Tab) frees the mouse and opens the phone, the game's pause | ✅ Tested |
-| Sharper picture: renders several times the game's 480 x 320, picked from your screen (1080p: 4x); `--scale=1..8` | ✅ Tested |
+| Sharper picture: renders several times the game's 480 x 320, picked from your screen (1080p: 4x, M1 MacBook Air: 6x); `--scale=1..8` | ✅ Tested (about 60 frames a second on an M1 MacBook Air and a Steam Deck) |
 | **AI-upscaled menus, text and HUD:** made 4x larger on your own PC with Real-ESRGAN (bundled), one image at a time in the background while you play; each shows from the next start on | ✅ Tested |
 | Without a Vulkan graphics card, the port enlarges those images itself | ⚠️ Not tested |
 | The game's movies | ❌ Skipped for now. Cutscenes drawn by the game itself play |
@@ -41,6 +43,8 @@ it yet, please report what you find.
 | Timed circles in cutscenes: W A S D, arrows, D-pad, left stick or a click; the key shows on the circle | ✅ Tested in two of the five levels that have them |
 | Actions (open, climb, jump, take, struggle) on one key, shown on screen when the game offers them | ✅ Tested |
 | Controls picture on **F1** / View | ✅ Tested |
+| Steam Deck: the right trackpad turns the aim while L2 is held or the knife is out | ✅ Tested with simulated input. ⚠️ Not tested by hand, nor in Gaming Mode |
+| Steam Deck: in Desktop Mode, the keys and clicks Steam makes from the controller are ignored | ✅ Tested with simulated input. ⚠️ Not tested by hand |
 | Prompts and controls picture for Xbox, PS5, Switch and Steam Deck controllers, following the device you use | ✅ Tested with simulated input. ⚠️ Not tested with each real controller |
 
 ### Menus and windows
@@ -57,16 +61,16 @@ it yet, please report what you find.
 
 ### From a release
 
-The release (a Windows zip) has **no game files in it**. A setup step recompiles the game on your computer from your own
-`Resident_Evil__Degeneration_1.03.00_ios_2.2.1.ipa` (unedited, from your own purchase). It takes a minute or a few and
-needs nothing else installed: the zip brings a small C compiler (clang from llvm-mingw) and
+Releases (a Windows zip, a macOS `.dmg` and `.zip`, and a Linux / Steam Deck `.AppImage`) have **no game files in them**. A setup step recompiles the game on your computer from your own
+`Resident_Evil__Degeneration_1.03.00_ios_2.2.1.ipa` (unedited, from your own purchase). It takes a few minutes at
+most. On Windows and Linux nothing else needs to be installed: the download brings its own C compiler. All of them bring
 [Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN), which upscales the game's menu, text and HUD images in the
 background during your first starts.
 
 Only version **1.03.00** works for now. Setup checks the game's code first and says so if your copy is another version
 or isn't the unedited game.
 
-- **By hand:** unzip the release, then run:
+- **Windows, by hand:** unzip the release, then run:
 
   ```
   red-prepare.exe --ipa=<your .ipa>
@@ -75,7 +79,16 @@ or isn't the unedited game.
 
   `red-prepare` makes the `game` folder: a copy of your `.ipa`, maps, `rc_game.dll` (the recompiled game) and
   `textures/load` (the upscaled images, filled while you play). It's yours only: never share that folder.
-- **[RecompLauncher](https://recomplauncher.com):** the zip carries the launcher's file (`recomplauncher.json`).
+- **macOS (Apple Silicon):** open `Rust.Recomp.RED-v<version>-macos-arm64.dmg`, drag **RE Degeneration** into
+  Applications and open it. It asks for your `.ipa`, sets the game up and starts it; later starts go straight to the
+  game. Setup needs Apple's Command Line Tools (`xcode-select --install` in Terminal). The app isn't signed by an Apple
+  developer account: the first time macOS blocks it, so open it once, then click **Open Anyway** in System Settings >
+  Privacy & Security. The game, saves and log go in `~/Library/Application Support/Rust.Recomp.RED/`.
+- **Steam Deck / Linux (x86_64):** in Desktop Mode, download `Rust.Recomp.RED-v<version>-linux-x86_64.AppImage`,
+  make it executable (Properties > Permissions, or `chmod +x`) and open it. Same steps as on macOS, with nothing to
+  install. Data goes in `~/.local/share/Rust.Recomp.RED/` (`game/`, `home/`). To play from Gaming Mode, add the
+  AppImage to Steam as a Non-Steam Game.
+- **[RecompLauncher](https://recomplauncher.com):** each package carries the launcher's file (`recomplauncher.json`; on macOS use the `-macos-arm64.zip`).
   ⚠️ Not tested in the launcher yet.
 
 ### Building it from your own copy
@@ -92,14 +105,17 @@ powershell -ExecutionPolicy Bypass -File tools\build-windows.ps1 -Ipa <your RE: 
 target\release\red-run.exe build
 ```
 
-On macOS or Linux (not tested): `tools/build-unix.sh <your RE: Degeneration 1.03.00 .ipa>`.
+On macOS or Linux: `tools/build-unix.sh <your RE: Degeneration 1.03.00 .ipa>` (Rust, CMake and a C compiler: on macOS
+the Xcode Command Line Tools). Then `target/release/red-run build`.
 
 **Never share what you build.** `build\` and a built `red-run` contain the recompiled game: they are yours only.
 The same goes for anything made from your `.ipa`: textures, dumps, saves.
 
 ### Options
 
-They go after `red-run.exe game` (or `build`).
+On Windows they go after `red-run.exe game` (or `build`). The macOS app and the AppImage read them from `options.txt`, a
+text file they make at the first start in their data folder (see above): delete the `#` in front of a line to switch it
+on. They can also be given after the AppImage, e.g. `./Rust.Recomp.RED-...AppImage --windowed`.
 
 | Option | |
 |---|---|
@@ -115,7 +131,7 @@ They go after `red-run.exe game` (or `build`).
 | Action | Keyboard / mouse | Controller |
 |---|---|---|
 | Move | W A S D, arrows | left stick |
-| Aim (hold) | right mouse; the mouse aims | LT; left stick aims |
+| Aim (hold) | right mouse; the mouse aims | LT; left stick aims (Steam Deck: the right trackpad too) |
 | Fire | left mouse while aiming, Space | RT |
 | Action (doors, ladders, pick up, take, next) | E | A |
 | Knife out / away | F | LB |
@@ -153,8 +169,11 @@ Controller buttons go by the letter printed on them. LB / RB are L1 / R1 on a PS
   (see each file's header). The build downloads touchHLE's open-source ARM libraries (libgcc, libstdc++; their
   licences come with them).
 - `vendor/PVRTDecompress/`: Imagination Technologies' PVRTC decoder, MIT (`vendor/PVRTDecompress/LICENSE.md`).
-- Releases bundle Real-ESRGAN (BSD-3-Clause) with realesrgan-ncnn-vulkan (MIT) and clang from llvm-mingw
-  (Apache-2.0 with LLVM exceptions): see `THIRD-PARTY.txt` in the release.
+- `vendor/LiberationSans/`: the Liberation Sans Bold font, for the port's labels on macOS and Linux, SIL Open Font
+  License 1.1 (`vendor/LiberationSans/LICENSE`).
+- Releases bundle Real-ESRGAN (BSD-3-Clause) with realesrgan-ncnn-vulkan (MIT). The Windows zip also bundles clang from
+  llvm-mingw (Apache-2.0 with LLVM exceptions), the AppImage Zig (MIT) and the AppImage type2 runtime (MIT). See
+  `THIRD-PARTY.txt` in the release. `tools/release/package-unix.sh` makes the macOS and Linux packages.
 - Built at compile time, not stored here: SDL2 (zlib licence) through touchHLE's rust-sdl2 fork (MIT), symphonia
   (MPL-2.0) and the other crates in `Cargo.lock` under their own licences.
 - Resident Evil: Degeneration and everything in it belong to Capcom. This repository holds none of it, and it is not

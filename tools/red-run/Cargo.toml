@@ -1,6 +1,6 @@
 [package]
 name = "red-run"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 description = "Runs the recompiled game natively from the user's own .ipa (Phase 3)"
 
@@ -28,6 +28,12 @@ dll = ["dep:libloading"]
 # The port's text is drawn by Windows (GDI, Arial: systext.rs).
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Graphics_Gdi"] }
+
+# Elsewhere from the bundled Liberation Sans (vendor/LiberationSans): its
+# outlines, and their coverage. Both without dependencies of their own.
+[target.'cfg(not(windows))'.dependencies]
+ttf-parser = "0.25"
+ab_glyph_rasterizer = "0.1"
 
 # mmap for the 4 GiB guest memory on Linux / macOS
 [target.'cfg(unix)'.dependencies]

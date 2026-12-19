@@ -25,6 +25,10 @@ const PITCH_LIMIT: i32 = 512;
 /// across the 480-point screen turns about 84 degrees.
 const UNITS_PER_POINT: f32 = 2.0;
 
+/// The whole width of a Steam Deck's right trackpad turns 60 degrees (as
+/// RE4, where the user tried it on the Deck, 2026-12-16), in these points.
+const POINTS_PER_PAD: f32 = 60.0 / 360.0 * 4096.0 / UNITS_PER_POINT;
+
 /// Up / down: more units a point, because the camera follows the aim up and
 /// down only in part. Measured on screen (2026-12-14, gun and knife alike):
 /// 40 / 80 / 120 units of yaw move the scene 24 / 50 / 73 points, 54 / 108 /
@@ -57,6 +61,12 @@ impl MouseAim {
         let k = 1.0 / (TAU * FULL_SPEED);
         let m = (self.sum.0 * k, self.sum.1 * k);
         self.last = (m.0.abs() > 0.05 || m.1.abs() > 0.05).then(|| (m.0.clamp(-1.0, 1.0), m.1.clamp(-1.0, 1.0)));
+    }
+
+    /// A finger moved on a Steam Deck's right trackpad by (dx, dy) of the
+    /// whole pad.
+    pub fn swipe(&mut self, (dx, dy): (f32, f32), now: f64) {
+        self.add(dx * POINTS_PER_PAD, dy * POINTS_PER_PAD, now);
     }
 
     /// Not aiming: nothing kept.
@@ -103,6 +113,19 @@ impl MouseAim {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fifth of a Steam Deck's trackpad turns 12 degrees, whatever the
+    /// number of moves.
+    #[test]
+    fn trackpad_turns_by_distance() {
+        for n in [1, 60] {
+            let mut a = MouseAim::default();
+            for i in 0..n {
+                a.swipe((0.2 / n as f32, 0.0), i as f64 / 60.0);
+            }
+            assert!((a.owed.0 - 12.0 / 360.0 * 4096.0).abs() < 0.1 && a.owed.1 == 0.0, "{:?}", a.owed);
+        }
+    }
 
     #[test]
     fn distance_not_speed() {

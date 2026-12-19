@@ -1,2 +1,3 @@
 # Shell scripts and the files the macOS / Linux packages carry run on Unix: LF always.
 *.sh text eol=lf
+tools/release/unix/** text eol=lf

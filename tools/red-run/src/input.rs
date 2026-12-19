@@ -57,7 +57,7 @@
 //! Scripted taps (`--tap`, `--hold`, touch.rs) and scripted input
 //! (`--key=F1-F2:NAME`: SDL key names, `Pad:a`, `Axis:lefty=-1`,
 //! `Axis:lefttrigger=1`, `MouseRight` held, `MouseRightClick`, `MouseMove:dx,dy`
-//! every frame, `Hover:x,y` (landscape points) at F1, `Click:x,y` at F1,
+//! every frame, `Swipe:dx,dy` a finger on a Steam Deck's right trackpad every frame (parts of the pad), `Hover:x,y` (landscape points) at F1, `Click:x,y` at F1,
 //! `Drag:x,y0,y1` (pressed at F1, moved, let go at F2), `Wheel:n` at F1, `Unfocus` (focus lost F1, back at F2)) are replayed by
 //! presented frame.
 
@@ -176,6 +176,8 @@ struct State {
     knife_raised: f64,
     /// Mouse moves this pass (window units).
     mouse_delta: (f32, f32),
+    /// The same for a finger on a Steam Deck's right trackpad (parts of it).
+    swipe: (f32, f32),
     /// The game's action icon was up on the last pass (for the log).
     action_shown: bool,
     /// E / A did the offered action: its id and the frame. The prompt fades
@@ -343,6 +345,8 @@ enum Scripted {
     RightMouse(bool),
     MouseMove(f32, f32),
     Wheel(i32),
+    /// A finger moved on a Steam Deck's right trackpad (parts of the pad).
+    Swipe(f32, f32),
     /// The mouse moved to / clicked at a landscape point.
     Hover(f32, f32),
     Click(f32, f32, u32),
@@ -415,6 +419,11 @@ fn parse_key(v: &mut Vec<(u64, Scripted)>, f1: u64, f2: u64, name: &str) {
             Some((Ok(x), Ok(y))) => v.extend((f1..f2).map(|f| (f, Scripted::MouseMove(x, y)))),
             _ => println!("--key: bad mouse move {d:?}"),
         }
+    } else if let Some(d) = name.strip_prefix("Swipe:") {
+        match d.split_once(',').map(|(x, y)| (x.parse::<f32>(), y.parse::<f32>())) {
+            Some((Ok(x), Ok(y))) => v.extend((f1..f2).map(|f| (f, Scripted::Swipe(x, y)))),
+            _ => println!("--key: bad trackpad move {d:?}"),
+        }
     } else if let Some(b) = name.strip_prefix("Pad:") {
         match Button::from_string(b) {
             Some(b) => {
@@ -459,6 +468,7 @@ fn due_script(h: &Host, frame: u64) -> Vec<Input> {
             Scripted::Axis(a, v) => Input::Axis(a, v),
             Scripted::RightMouse(d) => Input::RightMouse(d),
             Scripted::MouseMove(x, y) => Input::MouseDelta(x, y),
+            Scripted::Swipe(x, y) => Input::Swipe(x, y),
             Scripted::Wheel(n) => Input::Wheel(n),
             Scripted::Hover(x, y) => {
                 let (wx, wy) = touch::landscape_to_window(h, x, y).unwrap_or((x, y));
@@ -718,8 +728,19 @@ fn gameplay(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64, active: bool) 
     // Mouse aim: while aiming, the mouse's moves (landscape points).
     let scale = h.gfx.as_ref().map_or(1.0, |g| 320.0 / g.window.picture().3.max(1.0));
     let (mdx, mdy) = std::mem::take(&mut s.mouse_delta);
-    if active && mouse_aiming(s) {
-        s.aim.add(mdx * scale, mdy * scale, now);
+    // A Steam Deck's right trackpad the same, while the aim is held on the
+    // controller or the knife is out (trackpad.rs).
+    let swipe = std::mem::take(&mut s.swipe);
+    let trigger_aim = s.lt > 0.5;
+    let mouse = mouse_aiming(s) || trigger_aim && crate::trackpad::by_mouse();
+    let finger = trigger_aim || s.knife_up;
+    if active && (mouse || finger) {
+        if mouse {
+            s.aim.add(mdx * scale, mdy * scale, now);
+        }
+        if finger && swipe != (0.0, 0.0) {
+            s.aim.swipe(swipe, now);
+        }
         // The game's own angles (aim.rs) once it aims; else the pad tilt.
         if aiming {
             s.aim.apply(h);
@@ -2301,6 +2322,11 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
             Input::MouseDelta(x, y) => {
                 s.mouse_delta.0 += x;
                 s.mouse_delta.1 += y;
+            }
+            Input::Swipe(x, y) => {
+                s.swipe.0 += x;
+                s.swipe.1 += y;
+                notice::used(Scheme::Controller, now);
             }
             Input::Wheel(n) => {
                 notice::used(Scheme::Keyboard, now);

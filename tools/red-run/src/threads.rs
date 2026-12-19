@@ -2,8 +2,8 @@
 //!
 //! The Airplay loader (RE:D) runs the game on its own pthread and talks to the
 //! main (UIKit) thread through mutexes, condition variables and Mach
-//! semaphores. Every guest thread here is a Windows fiber with its own `Cpu`
-//! and guest stack, all on the host's main thread, so GL / SDL / the native
+//! semaphores. Every guest thread here is a fiber (Windows' own; made here on
+//! Linux and macOS) with its own `Cpu` and guest stack, all on the host's main thread, so GL / SDL / the native
 //! layer keep one thread and need no locks. A guest thread runs until it
 //! blocks (cond / semaphore wait, contended mutex, sleep, join, run loop);
 //! then the next runnable one goes.
@@ -16,16 +16,187 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 
 #[cfg(windows)]
-extern "system" {
-    fn ConvertThreadToFiber(param: *mut c_void) -> *mut c_void;
-    fn CreateFiberEx(
-        commit: usize,
-        reserve: usize,
-        flags: u32,
-        start: unsafe extern "system" fn(*mut c_void),
-        param: *mut c_void,
-    ) -> *mut c_void;
-    fn SwitchToFiber(fiber: *mut c_void);
+mod fiber {
+    use std::ffi::c_void;
+
+    extern "system" {
+        fn ConvertThreadToFiber(param: *mut c_void) -> *mut c_void;
+        fn CreateFiberEx(
+            commit: usize,
+            reserve: usize,
+            flags: u32,
+            start: unsafe extern "system" fn(*mut c_void),
+            param: *mut c_void,
+        ) -> *mut c_void;
+        fn SwitchToFiber(fiber: *mut c_void);
+    }
+
+    /// Makes the running host thread a fiber.
+    pub unsafe fn of_this_thread() -> *mut c_void {
+        ConvertThreadToFiber(std::ptr::null_mut())
+    }
+
+    /// A new fiber that calls `start(param)` the first time it gets its turn
+    /// (null: no memory for its stack).
+    pub unsafe fn create(stack: usize, start: unsafe extern "system" fn(*mut c_void), param: *mut c_void) -> *mut c_void {
+        CreateFiberEx(1 << 20, stack, 0, start, param)
+    }
+
+    /// Goes on in `to`; returns when something switches back to this one.
+    pub unsafe fn switch(_from: *mut *mut c_void, to: *mut c_void) {
+        SwitchToFiber(to)
+    }
+}
+
+/// The same on Linux and macOS, which have no fibers of their own (macOS's
+/// ucontext is deprecated): a fiber is its saved stack pointer, with the
+/// registers a called function must keep pushed on its stack.
+#[cfg(unix)]
+mod fiber {
+    use std::ffi::c_void;
+
+    // C symbols start with an underscore on macOS.
+    #[cfg(target_os = "macos")]
+    macro_rules! sym {
+        ($s:literal) => {
+            concat!("_", $s)
+        };
+    }
+    #[cfg(not(target_os = "macos"))]
+    macro_rules! sym {
+        ($s:literal) => {
+            $s
+        };
+    }
+
+    // red_fiber_switch(from: *mut sp, to: sp): saves the registers and this
+    // stack's pointer in *from, then takes the others from the stack `to`.
+    // red_fiber_start: a new fiber's first "return": start(param).
+    #[cfg(target_arch = "x86_64")]
+    std::arch::global_asm!(
+        ".p2align 4",
+        concat!(".globl ", sym!("red_fiber_switch")),
+        concat!(sym!("red_fiber_switch"), ":"),
+        "push rbp",
+        "push rbx",
+        "push r12",
+        "push r13",
+        "push r14",
+        "push r15",
+        "sub rsp, 8",
+        "stmxcsr [rsp]",
+        "fnstcw [rsp + 4]",
+        "mov [rdi], rsp",
+        "mov rsp, rsi",
+        "ldmxcsr [rsp]",
+        "fldcw [rsp + 4]",
+        "add rsp, 8",
+        "pop r15",
+        "pop r14",
+        "pop r13",
+        "pop r12",
+        "pop rbx",
+        "pop rbp",
+        "ret",
+        ".p2align 4",
+        concat!(".globl ", sym!("red_fiber_start")),
+        concat!(sym!("red_fiber_start"), ":"),
+        "mov rdi, r12",
+        "xor ebp, ebp",
+        "call r13",
+        "ud2",
+    );
+    #[cfg(target_arch = "aarch64")]
+    std::arch::global_asm!(
+        ".p2align 2",
+        concat!(".globl ", sym!("red_fiber_switch")),
+        concat!(sym!("red_fiber_switch"), ":"),
+        "sub sp, sp, #160",
+        "stp x19, x20, [sp]",
+        "stp x21, x22, [sp, #16]",
+        "stp x23, x24, [sp, #32]",
+        "stp x25, x26, [sp, #48]",
+        "stp x27, x28, [sp, #64]",
+        "stp x29, x30, [sp, #80]",
+        "stp d8, d9, [sp, #96]",
+        "stp d10, d11, [sp, #112]",
+        "stp d12, d13, [sp, #128]",
+        "stp d14, d15, [sp, #144]",
+        "mov x9, sp",
+        "str x9, [x0]",
+        "mov sp, x1",
+        "ldp x19, x20, [sp]",
+        "ldp x21, x22, [sp, #16]",
+        "ldp x23, x24, [sp, #32]",
+        "ldp x25, x26, [sp, #48]",
+        "ldp x27, x28, [sp, #64]",
+        "ldp x29, x30, [sp, #80]",
+        "ldp d8, d9, [sp, #96]",
+        "ldp d10, d11, [sp, #112]",
+        "ldp d12, d13, [sp, #128]",
+        "ldp d14, d15, [sp, #144]",
+        "add sp, sp, #160",
+        "ret",
+        ".p2align 2",
+        concat!(".globl ", sym!("red_fiber_start")),
+        concat!(sym!("red_fiber_start"), ":"),
+        "mov x0, x19",
+        "mov x29, xzr",
+        "mov x30, xzr",
+        "blr x20",
+        "brk #1",
+    );
+
+    extern "C" {
+        fn red_fiber_switch(from: *mut *mut c_void, to: *mut c_void);
+        fn red_fiber_start();
+    }
+
+    /// The running host thread as a fiber: `switch` saves its stack pointer
+    /// the first time it leaves it. (Not null: null is "not one yet".)
+    pub unsafe fn of_this_thread() -> *mut c_void {
+        std::ptr::dangling_mut::<u8>() as *mut c_void
+    }
+
+    /// See the Windows one. The memory is never given back (a guest thread's
+    /// fiber lives as long as the program, as on Windows).
+    pub unsafe fn create(stack: usize, start: unsafe extern "system" fn(*mut c_void), param: *mut c_void) -> *mut c_void {
+        // 4 KiB pages on most Linux systems, 16 KiB on Apple Silicon.
+        let page = libc::sysconf(libc::_SC_PAGESIZE).max(4096) as usize;
+        let flags = libc::MAP_PRIVATE | libc::MAP_ANON | libc::MAP_NORESERVE;
+        let p = libc::mmap(std::ptr::null_mut(), stack, libc::PROT_READ | libc::PROT_WRITE, flags, -1, 0);
+        if p == libc::MAP_FAILED {
+            return std::ptr::null_mut();
+        }
+        // The lowest page stops a stack that grows too far.
+        libc::mprotect(p, page, libc::PROT_NONE);
+        let top = (p as usize + stack) & !15;
+        // What `red_fiber_switch` takes back from the stack.
+        #[cfg(target_arch = "x86_64")]
+        {
+            // mxcsr and the x87 control word at their defaults, r15, r14,
+            // r13, r12, rbx, rbp, then the return address; the stack is a
+            // multiple of 16 in red_fiber_start, as its call needs.
+            let sp = (top - 64) as *mut u64;
+            let frame = [0x1F80 | 0x037F << 32, 0, 0, start as usize as u64, param as u64, 0, 0, red_fiber_start as usize as u64];
+            sp.copy_from_nonoverlapping(frame.as_ptr(), 8);
+            sp as *mut c_void
+        }
+        #[cfg(target_arch = "aarch64")]
+        {
+            // x19, x20 ... x29, x30, d8-d15 (zero: new memory).
+            let sp = (top - 160) as *mut u64;
+            *sp = param as u64;
+            *sp.add(1) = start as usize as u64;
+            *sp.add(11) = red_fiber_start as usize as u64;
+            sp as *mut c_void
+        }
+    }
+
+    /// Goes on in `to`; returns when something switches back to this one.
+    pub unsafe fn switch(from: *mut *mut c_void, to: *mut c_void) {
+        red_fiber_switch(from, to)
+    }
 }
 
 /// Guest stacks of the extra threads: 1 MiB each, below the host functions.
@@ -152,16 +323,15 @@ unsafe extern "system" fn fiber_main(param: *mut c_void) {
 
 /// pthread_create: the new thread runs the next time the creator blocks.
 pub fn create(h: &mut Host, entry: u32, arg: u32) -> u32 {
-    #[cfg(windows)]
     unsafe {
         if h.threads.list[0].fiber.is_null() {
-            h.threads.list[0].fiber = ConvertThreadToFiber(std::ptr::null_mut());
+            h.threads.list[0].fiber = fiber::of_this_thread();
         }
         let tid = h.threads.list.len();
         let stack_top = THREAD_STACKS + tid as u32 * THREAD_STACK_SIZE - 16;
-        let fiber = CreateFiberEx(1 << 20, FIBER_STACK, 0, fiber_main, tid as *mut c_void);
+        let fiber = fiber::create(FIBER_STACK, fiber_main, tid as *mut c_void);
         if fiber.is_null() {
-            eprintln!("pthread_create: CreateFiberEx failed");
+            eprintln!("pthread_create: no memory for its stack");
             return 0;
         }
         h.threads.list.push(Thread {
@@ -175,12 +345,6 @@ pub fn create(h: &mut Host, entry: u32, arg: u32) -> u32 {
         });
         h.ui.log.push(format!("thread {} created at {entry:#x}", tid + 1));
         tid as u32 + 1
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (h, entry, arg);
-        eprintln!("pthread_create: threads are Windows-only for now");
-        0
     }
 }
 
@@ -204,10 +368,11 @@ fn switch_away(h: &mut Host) {
         return;
     }
     h.threads.current = next;
-    #[cfg(windows)]
-    unsafe {
-        SwitchToFiber(h.threads.list[next].fiber)
-    };
+    let to = h.threads.list[next].fiber;
+    // (The slot is written before anything else runs: the list can't have
+    // grown and moved yet.)
+    let from: *mut *mut c_void = &mut h.threads.list[me].fiber;
+    unsafe { fiber::switch(from, to) };
     // Back on this thread.
     host().threads.current = me;
 }
@@ -517,3 +682,41 @@ pub const NATIVE: &[&str] = &[
     "semaphore_create", "semaphore_signal", "semaphore_wait", "usleep", "sched_yield", "setjmp", "_setjmp", "longjmp",
     "_longjmp",
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Two fibers take turns: each keeps its own stack and registers.
+    #[test]
+    fn fibers_take_turns() {
+        struct Pair {
+            main: *mut c_void,
+            other: *mut c_void,
+            seen: Vec<u64>,
+        }
+        unsafe extern "system" fn other(p: *mut c_void) {
+            let p = p as *mut Pair;
+            let mut x = 1.5f64;
+            for i in 1u64.. {
+                x *= 2.0;
+                (*p).seen.push(i * 10 + x as u64);
+                fiber::switch(&mut (*p).other, (*p).main);
+            }
+        }
+        unsafe {
+            let mut p = Pair { main: fiber::of_this_thread(), other: std::ptr::null_mut(), seen: Vec::new() };
+            let pp: *mut Pair = &mut p;
+            (*pp).other = fiber::create(1 << 20, other, pp as *mut c_void);
+            assert!(!(*pp).other.is_null());
+            let (mut a, mut b) = (3u64, 0.25f64);
+            for _ in 0..3 {
+                a = a * 7 + 1;
+                b += 0.5;
+                fiber::switch(&mut (*pp).main, (*pp).other);
+            }
+            assert_eq!((a, b), (1086, 1.75));
+            assert_eq!((*pp).seen, [13, 26, 42]);
+        }
+    }
+}

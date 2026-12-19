@@ -11,15 +11,20 @@
 //!   game.ipa                 a copy of the player's .ipa (the game reads its files at run time)
 //!   dylibs/, lib/, recomp/   the libraries, function maps and images.json (paths relative to --out)
 //!   rc_game.dll              the recompiled game (librc_game.so on Linux), loaded by red-run
-//!   rc_game.version          which red-prepare built it (a rerun of the same release keeps it)
+//!   rc_game.version          which build of the game it is (`BUILD`: a rerun with the same one keeps it)
 //!   textures/load/           the game's images upscaled with Real-ESRGAN (realesrgan/ next to
 //!                            this exe), by `red-run --prepare-textures`
-//!   textures/upscaled.txt    written last: setup is finished when it exists
+//!   textures/upscaled.txt    written when the images are done
+//!   setup.version            the `BUILD` of a whole setup, written last of all: a rerun with the
+//!                            same one and the same copy prints `progress 1 Already built`
 //! The generated C and object files are deleted at the end. Without --ipa, the
 //! copy kept in --out is used (a new release can rebuild without the .ipa).
 //!
 //! Progress goes to stdout as `progress <0..1> <text>` lines (the launcher shows
 //! them); everything else also goes to <out>/prepare.log. Exit code 0 = done.
+//! A .ipa that isn't the supported game prints `wrong-input game <reason>`
+//! (RecompLauncher asks for the copy again) and exits with 1. `--build-id` only
+//! prints what a finished setup's setup.version says.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -39,6 +44,14 @@ const DLL: &str = if cfg!(windows) {
 } else {
     "librc_game.so"
 };
+
+/// Which game this setup makes: the release that last changed what comes out of
+/// it (the recompiler, the runtime's C, the compiler options, the images). A
+/// release that changes none of them keeps the player's game as it is
+/// ("Already built") instead of compiling it again. The test
+/// `build_follows_its_sources` fails when one of those files changes: set this
+/// to the version being made, and the hash there.
+const BUILD: &str = "red-prepare 1.0.0";
 
 static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
@@ -70,37 +83,61 @@ fn arg(args: &[String], name: &str) -> Option<String> {
     args.iter().find_map(|a| a.strip_prefix(&format!("--{name}=")).map(str::to_string))
 }
 
+/// `\\?\D:\x` -> `D:\x`. `canonicalize` gives Windows' verbatim form, where
+/// `/` is not a separator: Real-ESRGAN can't use such a path.
+fn plain(p: PathBuf) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => p,
+    }
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.iter().any(|a| a == "--help" || a == "-h") {
         println!("usage: red-prepare --ipa=<game.ipa> [--out=<folder>] [--jobs=N] [--cc=<compiler>]");
         return Ok(());
     }
+    if args.iter().any(|a| a == "--build-id") {
+        println!("{BUILD}");
+        return Ok(());
+    }
     let exe_dir = std::env::current_exe().map_err(|e| e.to_string())?.parent().unwrap().to_path_buf();
     let out = arg(&args, "out").map(PathBuf::from).unwrap_or_else(|| exe_dir.join("game"));
     std::fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let out = std::fs::canonicalize(&out).map_err(|e| e.to_string())?;
+    let out = plain(std::fs::canonicalize(&out).map_err(|e| e.to_string())?);
     *LOG.lock().unwrap() = std::fs::File::create(out.join("prepare.log")).ok();
     log(&format!("red-prepare {} {}", env!("CARGO_PKG_VERSION"), args.join(" ")));
 
-    // The setup is finished only when the library and the upscaled images
-    // exist: take the old markers away first. A library this same release
-    // built from the same .ipa is kept (only the images are left to do).
+    // The setup is finished only when the library and the images' marker
+    // exist: take the old markers away first. A library of this same BUILD
+    // from the same .ipa is kept (only the images are left to do).
     let dll = out.join(DLL);
     let marker = out.join("textures").join("upscaled.txt");
-    let _ = std::fs::remove_file(&marker);
     let stamp = out.join("rc_game.version");
-    let built = format!("red-prepare {}", env!("CARGO_PKG_VERSION"));
-    let keep = arg(&args, "ipa").filter(|s| !s.is_empty()).is_none_or(|ipa| same_file(Path::new(&ipa), &out.join("game.ipa")))
-        && dll.is_file()
-        && std::fs::read_to_string(&stamp).is_ok_and(|s| s.trim() == built);
+    let stamped = |p: &Path| std::fs::read_to_string(p).is_ok_and(|s| s.trim() == BUILD);
+    let same_copy = arg(&args, "ipa").filter(|s| !s.is_empty()).is_none_or(|ipa| same_file(Path::new(&ipa), &out.join("game.ipa")));
+    let keep = same_copy && dll.is_file() && stamped(&stamp);
+
+    // All of it done from this copy: nothing to do (a new release, or the
+    // launcher checking an install, runs this step again).
+    let setup = out.join("setup.version");
+    if keep && marker.is_file() && stamped(&setup) {
+        progress(1.0, "Already built");
+        return Ok(());
+    }
+    let _ = std::fs::remove_file(&setup);
+    // What a cut-short run may have left (the launcher ends it with no clean-up).
+    let _ = std::fs::remove_file(out.join(format!("{DLL}.tmp")));
+    let _ = std::fs::remove_dir_all(out.join("obj"));
+    let _ = std::fs::remove_file(&marker);
     if keep {
-        say(&format!("{} was built by this release: keeping it", dll.display()));
+        say(&format!("{} is the one this release makes: keeping it", dll.display()));
     } else {
         let _ = std::fs::remove_file(&stamp);
         let _ = std::fs::remove_file(&dll);
         build(&args, &exe_dir, &out, &dll)?;
-        std::fs::write(&stamp, &built).map_err(|e| e.to_string())?;
+        std::fs::write(&stamp, BUILD).map_err(|e| e.to_string())?;
     }
 
     // 7. The game's images, upscaled (red-run from the same release).
@@ -110,6 +147,7 @@ fn run() -> Result<(), String> {
     if !marker.is_file() {
         return Err(format!("{} wasn't written", marker.display()));
     }
+    std::fs::write(&setup, BUILD).map_err(|e| e.to_string())?;
     progress(1.0, "Done");
     say(&format!("set up: {}", dll.display()));
     Ok(())
@@ -128,7 +166,11 @@ fn build(args: &[String], exe_dir: &Path, out: &Path, dll: &Path) -> Result<(), 
                 return Err(format!("{} not found", ipa.display()));
             }
             // Before copying anything: the port only works with one game version.
-            red_analyze::ipa::check_game(&ipa).map_err(|e| format!("{}: {e}", ipa.display()))?;
+            if let Err(e) = red_analyze::ipa::check_game(&ipa) {
+                // RecompLauncher marks the copy wrong with this reason and asks again.
+                say(&format!("wrong-input game {}", capitalised(&e)));
+                return Err(format!("{}: {e}", ipa.display()));
+            }
             if std::fs::canonicalize(&ipa).ok() != std::fs::canonicalize(&kept).ok() {
                 std::fs::copy(&ipa, &kept).map_err(|e| format!("copying {}: {e}", ipa.display()))?;
             }
@@ -196,9 +238,22 @@ fn build(args: &[String], exe_dir: &Path, out: &Path, dll: &Path) -> Result<(), 
                 }
                 let src = &files[i];
                 let o = obj.join(format!("{i:03}.o"));
-                let mut cmd = Command::new(&cc);
-                cmd.args(cflags()).arg("-I").arg(&runtime).arg("-c").arg(src).arg("-o").arg(&o);
-                if let Err(e) = run_cmd(cmd, out) {
+                let compile = || {
+                    let mut cmd = Command::new(&cc);
+                    cmd.args(cflags()).arg("-I").arg(&runtime).arg("-c").arg(src).arg("-o").arg(&o);
+                    run_cmd(cmd, out)
+                };
+                // Two more tries: in the AppImage, with several Zigs starting at once,
+                // one can find its own program gone for a moment ("zig (deleted)":
+                // the kernel dropped its name from the mounted image).
+                let mut r = compile();
+                for _ in 0..2 {
+                    if r.is_err() && failed.lock().unwrap().is_none() {
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                        r = compile();
+                    }
+                }
+                if let Err(e) = r {
                     *failed.lock().unwrap() = Some(format!("{}: {e}", src.display()));
                     break;
                 }
@@ -237,6 +292,11 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
     let (Ok(ma), Ok(mb)) = (std::fs::metadata(a), std::fs::metadata(b)) else { return false };
     ma.len() == mb.len() && std::fs::read(a).ok().is_some_and(|x| std::fs::read(b).ok() == Some(x))
+}
+
+fn capitalised(s: &str) -> String {
+    let mut c = s.chars();
+    c.next().map_or(String::new(), |f| f.to_uppercase().chain(c).collect())
 }
 
 /// `red-run <out> --prepare-textures`, its progress (0..1) passed on as 0.82..1.
@@ -343,4 +403,33 @@ fn relative_images(out: &Path) -> Result<(), String> {
         }
     }
     std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// FNV-1a of the files the game is made from, whatever their line endings.
+    fn sources_hash() -> u64 {
+        let tools = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let mut files: Vec<PathBuf> = std::fs::read_dir(tools.join("red-analyze/src")).unwrap().flatten().map(|e| e.path()).collect();
+        files.sort();
+        files.extend(["red-check/runtime/rc_runtime.c", "red-check/runtime/rc_cpu.h", "textures.txt"].map(|f| tools.join(f)));
+        let mut h = 0xcbf2_9ce4_8422_2325u64;
+        for f in &files {
+            for b in std::fs::read(f).unwrap_or_else(|e| panic!("{}: {e}", f.display())) {
+                if b != b'\r' {
+                    h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+                }
+            }
+        }
+        h
+    }
+
+    /// What the setup makes may have changed: if it has, set BUILD to the
+    /// version being made (players' games are built again); then set the hash.
+    #[test]
+    fn build_follows_its_sources() {
+        assert_eq!((BUILD, format!("{:#x}", sources_hash())), ("red-prepare 1.0.0", "0x49145a33345b5b58".into()));
+    }
 }

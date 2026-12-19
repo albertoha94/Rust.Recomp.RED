@@ -713,3 +713,42 @@ Facts per page: `docs/design/phone-log-2026-12-16.md`; pictures: `build/review-2
   fresh zip: 58 fps on average while it works; 15 images done after 45 s, 7 more in the second start.
 - Not seen before because developer builds have no `realesrgan/` next to the exe.
 - Release: push a tag `v<version>`; `.github/workflows/release.yml` builds the Windows zip and publishes it with the notes.
+
+## 2026-12-18: macOS (Apple Silicon) and Linux / Steam Deck
+
+Both build from the same tree with `tools/build-unix.sh`. SDL stays 2.26 (touchHLE's fork). What was missing, most of it
+found before in RE4 (its DEVELOPMENT.md, 2026-12-12 to 12-16):
+
+- **Guest threads (`threads.rs`)** only existed on Windows (its fibers), so the game's own thread never started. Elsewhere a
+  fiber is now a few lines of assembly: the registers a called function must keep (x86-64 System V, arm64) and a 64 MiB stack
+  from `mmap` with a guard page of the system's page size (16 KiB on Apple Silicon). Test: `fibers_take_turns`.
+- **Labels (`systext.rs`)**: Liberation Sans Bold, built into the program (`vendor/LiberationSans`, SIL OFL 1.1: its LICENSE must
+  ship), drawn with `ttf-parser` + `ab_glyph_rasterizer`. It has Arial's widths, so every label keeps its place; whole-pixel
+  advances and no kerning as GDI; the edges raised (`INK`) to GDI's weight. Windows still uses GDI and Arial.
+- **macOS**: the swap binds framebuffer 0 (`Gfx::swap`; else the window stays black while read-backs are fine); full screen is the
+  system's own (`toggle_fullscreen`; SDL 2 doesn't notice the green button, so the window itself is asked first); `modal.rs` keeps
+  the game going while AppKit runs a loop of its own (the green button's menu, a resize), and a quit in that time ends the program
+  there (it waited until the menu closed). The default render scale counts real
+  pixels (Retina: 6 on a 2880 x 1800 screen).
+- **Linux**: SDL's full screen (KDE draws its panel over a borderless window).
+- **Steam Deck**: `on_deck` (Steam's virtual controller 28de:11ff shows as a Deck there); `steam_kbm.rs` drops the keys and clicks
+  Steam's desktop layout makes from the same press; `trackpad.rs`: the right trackpad aims while L2 is held or the knife is out, 60
+  degrees for the whole pad. The built-in SDL has no driver for the Deck's controls, so on a Deck `window::use_system_sdl` points
+  SDL's own `SDL_DYNAMIC_API` at SteamOS's `/usr/lib/libSDL2-2.0.so.0` (SDL 3 underneath). A missing or wrong library: SDL
+  says so in the log and the built-in one is used. Newer controller buttons, on which the Rust wrapper panics, are filtered out.
+- The log's first lines name the SDL in use ("SDL 2.32.70 (x11)"). `RED_KBM_TRACE=1`: keys, clicks, touches with their source.
+  `--key=F1-F2:Swipe:dx,dy`: a finger on the right trackpad, every frame, in parts of the pad.
+
+**Checked** (hidden, muted, new saves; 22 pictures, at 960 x 640 and at full screen size, Xbox and Deck controls, Windows beside the
+other two): title, quit question, options, settings, difficulty, story, play, F1 (keys, Xbox, Deck), aim, phone pages, mouse
+clicks. Same layout and look; about 60 frames a second on both. On the Deck its own controller opens with two trackpads.
+
+**Left out**: SDL 3 and libusb (wired Xbox-type controllers on macOS need them; Bluetooth ones don't), trackpad swipes as fine scrolling
+(SDL 2 gives whole notches), a crash report and code samples for `--watchdog` (Windows only; it still stops a stuck run).
+
+On the Mac also once in a visible window: never black, in the window and in full screen (2880 x 1800); the green button both ways;
+frames go on under its menu. Option+Return and a quit during a held event pump: hidden window only. SDL 2 on macOS reads Option from
+its own flags-changed event, so a test must send that too, not only Return with the Option flag.
+
+**Not checked:** Option+Return in a visible window on macOS, the Deck's controls and trackpad by hand,
+Gaming Mode. The F1 picture doesn't show the Deck's trackpad yet (needs a mock and the user's approval).

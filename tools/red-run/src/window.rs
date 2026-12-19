@@ -34,6 +34,9 @@ pub enum Input {
     /// The mouse moved by (x, y) window units (any buttons; also while the
     /// cursor is captured for mouse aim).
     MouseDelta(f32, f32),
+    /// A finger moved on the right trackpad of a Steam Deck, by parts of the
+    /// pad (right, down).
+    Swipe(f32, f32),
     /// A controller was connected (true) or disconnected (false).
     PadPlugged(bool),
     /// The mouse left the window.
@@ -61,6 +64,42 @@ pub static HIDDEN: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 /// The window is hidden (test run).
 pub fn hidden() -> bool {
     HIDDEN.get().copied().unwrap_or(false)
+}
+
+/// SDL's id for the mouse it makes from touchscreen fingers
+/// (`SDL_TOUCH_MOUSEID`).
+const TOUCH_MOUSE: u32 = u32::MAX;
+
+/// On a Steam Deck: SteamOS's own SDL instead of the one built in (SDL's
+/// "dynamic API": the built-in one hands every call over to the library that
+/// `SDL_DYNAMIC_API` names). The built-in SDL 2.26 has no driver for the
+/// Deck's controls and only sees Steam's virtual controller, which has no
+/// trackpads; SteamOS's reads the Deck's own. If that library is missing or
+/// doesn't fit, SDL says so and uses the built-in one. Only on a Deck, and
+/// before the first SDL call.
+pub fn use_system_sdl() {
+    const LIB: &str = "/usr/lib/libSDL2-2.0.so.0";
+    if crate::actions::on_deck() && std::env::var_os("SDL_DYNAMIC_API").is_none() && std::path::Path::new(LIB).exists() {
+        std::env::set_var("SDL_DYNAMIC_API", LIB);
+    }
+}
+
+/// Drops controller buttons SDL 2.26 doesn't know (the system's newer SDL may
+/// send them, `use_system_sdl`): the Rust wrapper panics on them.
+#[cfg(target_os = "linux")]
+unsafe extern "C" fn known_buttons(_: *mut std::ffi::c_void, e: *mut sdl2::sys::SDL_Event) -> std::ffi::c_int {
+    use sdl2::sys::{SDL_EventType as E, SDL_GameControllerButton as B};
+    let t = (*e).type_;
+    let button = t == E::SDL_CONTROLLERBUTTONDOWN as u32 || t == E::SDL_CONTROLLERBUTTONUP as u32;
+    (!button || (*e).cbutton.button < B::SDL_CONTROLLER_BUTTON_MAX as u8) as _
+}
+
+/// A desktop's size in real pixels (`density` of them per unit: 2 on a Retina
+/// Mac), the longer side as the width: the game is always landscape, and a
+/// Steam Deck's panel can report itself as portrait.
+fn real_pixels(w: i32, h: i32, density: f32) -> (u32, u32) {
+    let px = |v: i32| (v.max(1) as f32 * density).round() as u32;
+    (px(w.max(h)), px(w.min(h)))
 }
 
 /// The picture's aspect ratio (landscape 480 x 320).
@@ -92,6 +131,13 @@ pub struct Window {
     cursor: bool,
     /// Full screen: the window's place and size before it (x, y, w, h).
     windowed_rect: Option<(i32, i32, u32, u32)>,
+    /// Keys and clicks Steam makes from a controller that is open here too
+    /// (a Steam Deck's desktop): dropped (steam_kbm.rs).
+    steam_kbm: crate::steam_kbm::SteamKbm,
+    /// A Steam Deck's trackpads (trackpad.rs).
+    trackpad: crate::trackpad::Trackpad,
+    /// When the window opened (steam_kbm's clock).
+    opened: std::time::Instant,
 }
 
 impl Window {
@@ -112,6 +158,7 @@ impl Window {
         sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
         let sdl = sdl2::init()?;
         let video_ctx = sdl.video()?;
+        println!("SDL {} ({})", sdl2::version::version(), video_ctx.current_video_driver());
         let player = PLAYER.get().copied().unwrap_or(1);
         let title = if player > 1 { format!("{title} - PLAYER {player}") } else { title.to_string() };
         // A split-screen child (split.rs) draws off screen for player 1's
@@ -127,8 +174,12 @@ impl Window {
         }
         let window = builder.build().map_err(|e| e.to_string())?;
         let events = sdl.event_pump()?;
+        #[cfg(target_os = "linux")]
+        unsafe {
+            sdl2::sys::SDL_SetEventFilter(Some(known_buttons), std::ptr::null_mut());
+        }
         let controllers = if child || NO_PADS.get().copied().unwrap_or(false) { None } else { sdl.game_controller().ok() };
-        let mut w = Window { _sdl: sdl, video_ctx, window, events, controllers, pads: Vec::new(), quit: false, alt_enter: None, relative: false, cursor: true, windowed_rect: None };
+        let mut w = Window { _sdl: sdl, video_ctx, window, events, controllers, pads: Vec::new(), quit: false, alt_enter: None, relative: false, cursor: true, windowed_rect: None, steam_kbm: crate::steam_kbm::SteamKbm::new(), trackpad: Default::default(), opened: std::time::Instant::now() };
         // RED_HIDDEN_FULL: a hidden window at full screen's size, to check
         // the picture and the mouse without showing it.
         let full = if hidden() { std::env::var_os("RED_HIDDEN_FULL").is_some() } else { !WINDOWED.get().copied().unwrap_or(false) };
@@ -192,18 +243,84 @@ impl Window {
         // The join screen takes the presses (releases still reach the game,
         // so nothing held when it opened stays held).
         let attached: Vec<u32> = self.pads.iter().filter(|p| p.attached()).map(|p| p.instance_id()).collect();
+        // The controllers whose trackpads SDL reads (a Steam Deck's own; not
+        // the one Steam puts in its place).
+        let valve: Vec<u32> = self.pads.iter().filter(|p| p.attached() && p.vendor_id() == Some(crate::steam_kbm::VALVE)).map(|p| p.instance_id()).collect();
+        let trackpads: Vec<u32> = self.pads.iter().filter(|p| valve.contains(&p.instance_id()) && touchpads(p) > 0).map(|p| p.instance_id()).collect();
         let pad = |which: u32, e: Input, out: &mut Vec<Input>| {
-            let _ = (which, &attached);
+            let _ = &attached;
+            crate::trackpad::set_direct(trackpads.contains(&which));
             out.push(e);
         };
-        for e in self.events.poll_iter() {
+        // All of this pass's events first, then what the Valve controller's
+        // keyboard / mouse devices sent up to now (it reached them before
+        // the window got it), so a key from the controller can be matched.
+        let events: Vec<Event> = self.events.poll_iter().collect();
+        let now = self.opened.elapsed().as_secs_f64();
+        let steam = &mut self.steam_kbm;
+        steam.update(!valve.is_empty(), now);
+        let trackpad = &mut self.trackpad;
+        if trackpads.is_empty() {
+            *trackpad = Default::default();
+        }
+        // The finger's moves of this pass.
+        let mut swipe = (0.0, 0.0);
+        // The Valve controller's presses first (a key Steam made from one may
+        // come before it in this pass).
+        for e in &events {
+            match e {
+                Event::ControllerButtonDown { which, button, .. } if valve.contains(which) => {
+                    crate::steam_kbm::trace(|| format!("{now:.3} controller {which}: {button:?}"));
+                    steam.pad_button(*button as i32, true, now);
+                }
+                Event::ControllerButtonUp { which, button, .. } if valve.contains(which) => steam.pad_button(*button as i32, false, now),
+                Event::ControllerTouchpadDown { which, touchpad, finger, .. } if valve.contains(which) => steam.pad_touch(*touchpad as i32, *finger as i32, Some(true), now),
+                Event::ControllerTouchpadMotion { which, touchpad, finger, .. } if valve.contains(which) => steam.pad_touch(*touchpad as i32, *finger as i32, None, now),
+                Event::ControllerTouchpadUp { which, touchpad, finger, .. } if valve.contains(which) => steam.pad_touch(*touchpad as i32, *finger as i32, Some(false), now),
+                Event::ControllerAxisMotion { which, axis, value, .. } if valve.contains(which) => steam.pad_axis(*axis as usize, *value, now),
+                _ => {}
+            }
+            // The trackpads again, for the aim.
+            match e {
+                Event::ControllerTouchpadDown { which, touchpad, x, y, .. } | Event::ControllerTouchpadMotion { which, touchpad, x, y, .. }
+                    if trackpads.contains(which) && wanted(*which) =>
+                {
+                    crate::trackpad::set_direct(true);
+                    let d = trackpad.moved(*touchpad as i32, (*x, *y), now);
+                    swipe = (swipe.0 + d.0, swipe.1 + d.1);
+                }
+                Event::ControllerTouchpadUp { which, touchpad, .. } if trackpads.contains(which) => trackpad.lifted(*touchpad as i32, now),
+                Event::Window { win_event: sdl2::event::WindowEvent::FocusLost, .. } => trackpad.focus_lost(),
+                _ => {}
+            }
+            crate::steam_kbm::trace_event(e, now);
+        }
+        if swipe != (0.0, 0.0) {
+            crate::steam_kbm::trace(|| format!("{now:.3} right trackpad moved {:.4},{:.4}", swipe.0, swipe.1));
+            out.push(Input::Swipe(swipe.0, swipe.1));
+        }
+        for e in events {
             match e {
                 Event::Quit { .. } => self.quit = true,
+                // Clicks, wheel and keys Steam made from the controller (not
+                // the touchscreen's taps, which SDL sends as a mouse of their own).
+                Event::MouseButtonDown { mouse_btn: MouseButton::Left, which, .. } if which != TOUCH_MOUSE && steam.button(0, true) => {}
+                Event::MouseButtonUp { mouse_btn: MouseButton::Left, which, .. } if which != TOUCH_MOUSE && steam.button(0, false) => {}
+                Event::MouseButtonDown { mouse_btn: MouseButton::Right, which, .. } if which != TOUCH_MOUSE && steam.button(1, true) => {}
+                Event::MouseButtonUp { mouse_btn: MouseButton::Right, which, .. } if which != TOUCH_MOUSE && steam.button(1, false) => {}
+                Event::MouseWheel { y, .. } if y != 0 && steam.wheel() => {}
                 Event::MouseButtonDown { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(0, x as f32, y as f32)),
-                Event::MouseMotion { mousestate, x, y, xrel, yrel, .. } => {
-                    out.push(Input::MouseDelta(xrel as f32, yrel as f32));
+                Event::MouseMotion { which, mousestate, x, y, xrel, yrel, .. } => {
+                    // Steam moves the mouse with the trackpad too, whose
+                    // finger turns the aim already; nor do touches on the
+                    // Deck's screen aim.
+                    if which != TOUCH_MOUSE && !trackpad.takes_mouse(now) {
+                        out.push(Input::MouseDelta(xrel as f32, yrel as f32));
+                    }
                     if !self.relative {
-                        out.push(if mousestate.left() { Input::Mouse(1, x as f32, y as f32) } else { Input::Hover(x as f32, y as f32) });
+                        // A left button the controller holds (its press was
+                        // dropped) doesn't make the moves drags.
+                        out.push(if mousestate.left() && !steam.left_held() { Input::Mouse(1, x as f32, y as f32) } else { Input::Hover(x as f32, y as f32) });
                     }
                 }
                 Event::MouseButtonUp { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(3, x as f32, y as f32)),
@@ -223,6 +340,8 @@ impl Window {
                     }
                 }
                 Event::KeyUp { scancode: Some(k), .. } if self.alt_enter == Some(k) => self.alt_enter = None,
+                Event::KeyDown { scancode: Some(k), repeat: false, .. } if steam.key(k, true) => {}
+                Event::KeyUp { scancode: Some(k), .. } if steam.key(k, false) => {}
                 Event::KeyDown { scancode: Some(k), repeat: false, keymod, .. } => {
                     out.push(Input::Key(k, true, keymod.intersects(Mod::LSHIFTMOD | Mod::RSHIFTMOD)))
                 }
@@ -258,7 +377,8 @@ impl Window {
         if let Some(gc) = &self.controllers {
             for which in added {
                 if let Ok(pad) = gc.open(which) {
-                    println!("controller connected: {} ({:?})", pad.name(), pad_device(&pad));
+                    println!("controller connected: {} ({:04x}:{:04x}, {:?})", pad.name(), pad.vendor_id().unwrap_or(0), pad.product_id().unwrap_or(0), pad_device(&pad));
+                    crate::steam_kbm::trace(|| format!("controller {} has {} trackpads", pad.instance_id(), touchpads(&pad)));
                     crate::actions::set_device(pad_device(&pad));
                     self.pads.push(pad);
                     out.push(Input::PadPlugged(true));
@@ -333,10 +453,16 @@ impl Window {
         self.window.size()
     }
 
-    /// Size of the desktop the window is on (in pixels).
+    /// Size of the desktop the window is on, in real pixels.
     pub fn desktop_size(&self) -> (u32, u32) {
         let i = self.window.display_index().unwrap_or(0);
-        self.video_ctx.desktop_display_mode(i).map_or((960, 640), |m| (m.w as u32, m.h as u32))
+        self.video_ctx.desktop_display_mode(i).map_or((960, 640), |m| real_pixels(m.w, m.h, self.density()))
+    }
+
+    /// Pixels per window unit (macOS on a Retina screen: 2; Windows: 1).
+    fn density(&self) -> f32 {
+        let ((w, _), (pw, _)) = (self.window.size(), self.window.drawable_size());
+        if w > 0 && pw > 0 { pw as f32 / w as f32 } else { 1.0 }
     }
 
     /// Where the picture is, in the units mouse events use (see `fit`).
@@ -354,7 +480,31 @@ impl Window {
     /// screen recorders (Game Bar, Snipping Tool, OBS's display capture) get
     /// about one frame a second. RE4's fix (checked there with screen grabs);
     /// ported 2026-12-14.
+    ///
+    /// Elsewhere SDL's own (`SDL_SetWindowFullscreen`). Linux: the desktop
+    /// (KDE) doesn't take the borderless window for a full screen one and
+    /// draws its panel over it. macOS: the system's own full screen (a Space
+    /// of its own, no menu bar), the same as the green button's.
+    /// (A hidden test window is always the borderless one: SDL's would show it.)
     pub fn toggle_fullscreen(&mut self) {
+        #[cfg(not(windows))]
+        if !hidden() {
+            use sdl2::video::FullscreenType::{Desktop, Off};
+            let known = self.window.fullscreen_state() != Off;
+            let real = real_fullscreen().unwrap_or(known);
+            let mut set = |on: bool| {
+                if let Err(e) = self.window.set_fullscreen(if on { Desktop } else { Off }) {
+                    println!("window: full screen switch failed: {e}");
+                }
+            };
+            // SDL 2 doesn't notice the green button: told first what is, so
+            // one press switches.
+            if real != known {
+                set(real);
+            }
+            set(!real);
+            return;
+        }
         use sdl2::video::WindowPos::Positioned;
         if let Some((x, y, w, h)) = self.windowed_rect.take() {
             self.window.set_bordered(true);
@@ -379,6 +529,38 @@ impl Window {
 /// Full screen's window (x, y, w, h) on a display: one pixel taller.
 fn full_rect(x: i32, y: i32, w: u32, h: u32) -> (i32, i32, u32, u32) {
     (x, y, w, h + 1)
+}
+
+/// macOS: the window in front is in full screen now, whoever asked for it
+/// (SDL or the window's green button).
+#[cfg(target_os = "macos")]
+fn real_fullscreen() -> Option<bool> {
+    use std::ffi::{c_char, c_void};
+    #[link(name = "objc")]
+    extern "C" {
+        fn objc_getClass(name: *const c_char) -> *mut c_void;
+        fn sel_registerName(name: *const c_char) -> *mut c_void;
+        fn objc_msgSend();
+    }
+    /// NSWindowStyleMaskFullScreen.
+    const FULL: usize = 1 << 14;
+    unsafe {
+        let get: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let app = get(objc_getClass(c"NSApplication".as_ptr()), sel_registerName(c"sharedApplication".as_ptr()));
+        let window = get(app, sel_registerName(c"keyWindow".as_ptr()));
+        (!window.is_null()).then(|| get(window, sel_registerName(c"styleMask".as_ptr())) as usize & FULL != 0)
+    }
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn real_fullscreen() -> Option<bool> {
+    None
+}
+
+/// The controller's trackpads that SDL reads.
+fn touchpads(p: &sdl2::controller::GameController) -> i32 {
+    use sdl2::sys::{SDL_GameControllerFromInstanceID, SDL_GameControllerGetNumTouchpads};
+    unsafe { SDL_GameControllerGetNumTouchpads(SDL_GameControllerFromInstanceID(p.instance_id() as _)) }
 }
 
 /// The kind of a controller (Xbox, PS5, Switch, Steam Deck) from its name and
@@ -412,6 +594,14 @@ mod tests {
             assert!((a.0 - b.0).abs() <= 0.76 && (a.1 - b.1).abs() <= 0.5, "{w}x{h}");
             assert!((a.2 - b.2).abs() <= 1.51 && (a.3 - b.3).abs() <= 1.0, "{w}x{h}");
         }
+    }
+
+    #[test]
+    fn desktop_in_real_pixels() {
+        assert_eq!(super::real_pixels(1920, 1080, 1.0), (1920, 1080));
+        // A Retina MacBook's, in points; the Steam Deck's panel as it is built.
+        assert_eq!(super::real_pixels(1440, 900, 2.0), (2880, 1800));
+        assert_eq!(super::real_pixels(800, 1280, 1.0), (1280, 800));
     }
 
     #[test]

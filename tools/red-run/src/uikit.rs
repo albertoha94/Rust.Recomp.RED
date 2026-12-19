@@ -273,6 +273,26 @@ pub fn run_loop(h: &mut Host, c: &mut Cpu) {
     post(h, c, "UIApplicationDidBecomeActiveNotification", app);
     let mut idle_since = None;
     while c.halt == 0 && !h.ui.stop {
+        // The window system's events. While it runs a loop of its own in
+        // there (macOS: the green button's menu, a window resize, the menu
+        // bar), the game goes on from inside it, with no new input.
+        if h.gfx.is_some() {
+            let (hp, cp) = (h as *mut Host, c as *mut Cpu);
+            crate::modal::pump_events(&mut || {
+                // SAFETY: run_loop uses neither while the events are pumped.
+                let (h, c) = unsafe { (&mut *hp, &mut *cp) };
+                if c.halt == 0 && !h.ui.stop && !crate::modal::quit_asked() {
+                    crate::threads::yield_now(h);
+                    crate::audio::pump(h, c);
+                } else {
+                    // The end (Quit in the Dock, the game's own exit) can't
+                    // wait for the system's loop: it lasts as long as the
+                    // pointer rests on the green button.
+                    println!("end of run: ended while the system held the event pump");
+                    std::process::exit(0);
+                }
+            });
+        }
         // Other guest threads (the Airplay game thread) run until they block.
         crate::threads::yield_now(h);
         crate::audio::pump(h, c);

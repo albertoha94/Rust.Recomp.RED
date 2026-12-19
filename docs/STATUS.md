@@ -22,7 +22,8 @@ Day-by-day details: `DEVELOPMENT.md`.
   deletes the other of its two save files with `remove`, which the port didn't have). CONTINUE checked with a copy
   of the user's save.
 
-Not checked yet: the story played to its end, real PS5 / Switch / Steam Deck controllers, Linux and macOS.
+Not checked yet: the story played to its end, real PS5 / Switch controllers, the Steam Deck's controls by hand
+and in Gaming Mode, Linux systems other than SteamOS.
 
 ## The engine is different: which handoff features apply
 

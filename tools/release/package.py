@@ -2,7 +2,7 @@
 to set it up by hand). It holds no game code or assets: the game is
 recompiled on the player's PC from their own .ipa by red-prepare.
 
-    py tools/release/package.py --version=0.1.0 --clang=<trimmed llvm-mingw> --dylibs=<touchHLE_dylibs>
+    py tools/release/package.py --version=1.0.0 --clang=<trimmed llvm-mingw> --dylibs=<touchHLE_dylibs>
         --realesrgan=<Real-ESRGAN folder> [--out=dist]
 
 Expects the release builds:
@@ -139,6 +139,16 @@ def sha256(path):
     return h.hexdigest()
 
 
+def write_manifest(path, version):
+    """recomplauncher.json of a release: one file for every system's package
+    (package-unix.sh uses this too), @VERSION@ filled in."""
+    with open(os.path.join(REPO, "tools", "release", "recomplauncher.json"), encoding="utf-8") as f:
+        text = f.read().replace("@VERSION@", version)
+    json.loads(text)  # still valid JSON
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--version", required=True)
@@ -191,11 +201,7 @@ def main():
         shutil.copy2(os.path.join(REPO, f), os.path.join(stage, f))
     with open(os.path.join(stage, "THIRD-PARTY.txt"), "w", newline="\r\n") as f:
         f.write(THIRD_PARTY)
-    manifest = open(os.path.join(REPO, "tools", "release", "recomplauncher.json"), encoding="utf-8").read()
-    manifest = manifest.replace("@VERSION@", version)
-    json.loads(manifest)  # still valid JSON
-    with open(os.path.join(stage, "recomplauncher.json"), "w", encoding="utf-8", newline="\n") as f:
-        f.write(manifest)
+    write_manifest(os.path.join(stage, "recomplauncher.json"), version)
 
     # Nothing made from a game may be in here.
     for d, _, files in os.walk(stage):

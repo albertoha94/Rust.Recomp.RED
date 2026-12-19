@@ -21,23 +21,27 @@
   ],
   "prepare": {
     "program": [
-      "red-prepare.exe"
+      "red-prepare.exe",
+      "RE Degeneration.app",
+      "Rust.Recomp.RED-v@VERSION@-linux-x86_64.AppImage"
     ],
     "args": [
       "--ipa={input:game}",
       "--out={install}/game"
     ],
-    "label": "Recompiling the game from your copy (a minute or a few)",
+    "label": "Recompiling the game from your copy (a few minutes)",
     "done": [
-      "{install}/game/rc_game.dll",
       "{install}/game/game.ipa",
-      "{install}/game/textures/upscaled.txt"
+      "{install}/game/textures/upscaled.txt",
+      "{install}/game/setup.version"
     ],
     "keeps_copy": true
   },
   "start": {
     "program": [
-      "red-run.exe"
+      "red-run.exe",
+      "RE Degeneration.app",
+      "Rust.Recomp.RED-v@VERSION@-linux-x86_64.AppImage"
     ],
     "args": [
       "{install}/game",
@@ -139,6 +143,18 @@
   "system": {
     "windows": {
       "version": "10",
+      "graphics": {
+        "opengl": "2.1"
+      }
+    },
+    "linux": {
+      "glibc": "2.39",
+      "graphics": {
+        "opengl": "2.1"
+      }
+    },
+    "macos": {
+      "version": "11",
       "graphics": {
         "opengl": "2.1"
       }

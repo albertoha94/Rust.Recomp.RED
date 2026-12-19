@@ -102,8 +102,17 @@ fn upscale(exe: &Path, model: &str, src: &Path, out: &Path, quiet: bool) -> Resu
         // CREATE_NO_WINDOW, BELOW_NORMAL_PRIORITY_CLASS
         cmd.creation_flags(0x0800_0000 | if quiet { 0x4000 } else { 0 });
     }
-    #[cfg(not(windows))]
-    let _ = quiet;
+    #[cfg(unix)]
+    if quiet {
+        use std::os::unix::process::CommandExt;
+        // SAFETY: one system call between fork and exec.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS, 0, 10);
+                Ok(())
+            });
+        }
+    }
     let r = cmd.output().map_err(|e| format!("{}: {e}", exe.display()))?;
     if !r.status.success() || !tmp.is_file() {
         let _ = std::fs::remove_file(&tmp);

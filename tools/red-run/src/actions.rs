@@ -44,11 +44,18 @@ static DEVICE: AtomicU8 = AtomicU8::new(0);
 impl Device {
     /// The device a controller is, from its SDL name and USB ids.
     pub fn of(name: &str, vendor: Option<u16>, product: Option<u16>) -> Device {
+        Device::of_on(name, vendor, product, on_deck())
+    }
+
+    /// The same, knowing whether this machine is a Steam Deck: there the
+    /// Deck's own controls are Valve's controller (28de:1205) or Steam's
+    /// virtual pad (vendor 28de too, an Xbox 360 pad to SDL).
+    fn of_on(name: &str, vendor: Option<u16>, product: Option<u16>, on_deck: bool) -> Device {
         let n = name.to_ascii_lowercase();
         match (vendor, product) {
             (Some(0x054C), _) => Device::Ps5,
             (Some(0x057E), _) => Device::Switch,
-            (Some(0x28DE), Some(0x1205)) => Device::Deck,
+            (Some(0x28DE), p) if p == Some(0x1205) || on_deck => Device::Deck,
             _ if n.contains("steam deck") => Device::Deck,
             _ if n.contains("dualsense") || n.contains("ps5") || n.contains("ps4") || n.contains("playstation") => Device::Ps5,
             _ if n.contains("nintendo") || n.contains("switch") => Device::Switch,
@@ -70,6 +77,18 @@ impl Device {
             _ => xbox,
         }
     }
+}
+
+/// This machine is a Steam Deck: Steam says so (its Gaming Mode sets
+/// SteamDeck=1), or its board is the Deck's (LCD: Jupiter, OLED: Galileo).
+pub fn on_deck() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        cfg!(target_os = "linux")
+            && (std::env::var("SteamDeck").is_ok_and(|v| v == "1")
+                || std::fs::read_to_string("/sys/devices/virtual/dmi/id/product_name")
+                    .is_ok_and(|n| matches!(n.trim(), "Jupiter" | "Galileo")))
+    })
 }
 
 /// The controller in use (RED_DEVICE=xbox / ps5 / switch / deck forces one,

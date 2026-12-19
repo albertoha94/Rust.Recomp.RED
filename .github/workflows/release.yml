@@ -1,5 +1,7 @@
 # Builds the Windows release zip when a version tag (v0.1.0, ...) is pushed and
-# attaches it to a GitHub pre-release. The zip holds no game code or assets:
+# attaches it to a draft GitHub release. The macOS and Linux packages are made on
+# those machines (tools/release/package-unix.sh) and added by hand; then the draft
+# is published. The zip holds no game code or assets:
 # red-run is built with `--features dll` (the game is compiled on each
 # player's PC by red-prepare from their own .ipa), and package.py refuses
 # anything made from a game.
@@ -65,7 +67,7 @@ jobs:
         shell: pwsh
         run: python tools/release/package.py --version=$env:GITHUB_REF_NAME --clang="$env:RUNNER_TEMP\clang" --dylibs="$env:RUNNER_TEMP\dylibs" --realesrgan="$env:RUNNER_TEMP\realesrgan" --out=dist
 
-      - name: Pre-release
+      - name: Draft release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
@@ -75,4 +77,4 @@ jobs:
           $notes = Join-Path $env:RUNNER_TEMP "notes.md"
           python tools/release/notes.py $env:GITHUB_REF_NAME > $notes
           if ($LASTEXITCODE -ne 0) { throw "release notes missing" }
-          gh release create $env:GITHUB_REF_NAME $zip.FullName --prerelease --title "$env:GITHUB_REF_NAME (beta)" --notes-file $notes
+          gh release create $env:GITHUB_REF_NAME $zip.FullName --draft --title "$env:GITHUB_REF_NAME" --notes-file $notes

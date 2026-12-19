@@ -1,0 +1,42 @@
+Resident Evil: Degeneration (Rust.Recomp.RED) for macOS (Apple Silicon)
+==========================================================================
+
+No game files are included. The first time you open the app it asks for
+your own copy of the iOS game (Resident_Evil__Degeneration_1.03.00_ios_2.2.1.ipa,
+version 1.03.00, unedited) and recompiles it on your Mac. That takes a few
+minutes; the game starts by itself when it is done. From then on the app
+starts the game straight away. While you play, it upscales the menu, text and
+HUD images with AI in the background: they show from the next start on.
+
+1. Drag "RE Degeneration" into Applications.
+
+2. Setup needs Apple's Command Line Tools (the C compiler). If you don't
+   have them, open Terminal and run:
+
+       xcode-select --install
+
+3. The app isn't signed by an Apple developer account, so macOS blocks it
+   the first time. Open it once, click Done, then go to System Settings >
+   Privacy & Security, scroll down and click "Open Anyway" next to
+   "RE Degeneration", and confirm. (On macOS 14 and older you can also
+   right-click the app, choose Open, then Open again.)
+
+Your game, its upscaled images and setup log (prepare.log) are kept in
+~/Library/Application Support/Rust.Recomp.RED/game, your saves and settings
+in ~/Library/Application Support/Rust.Recomp.RED/home. Delete that folder
+to start over with another copy.
+
+Options (sharpness, window, sound) are in a text file the app makes the first time you open it:
+
+    ~/Library/Application Support/Rust.Recomp.RED/options.txt
+
+In Finder choose Go > Go to Folder, paste that line, and open the file with
+TextEdit. Delete the # in front of an option to switch it on, save, and start
+the game again. Updates never change this file.
+
+The same options can be passed from Terminal, where they win over the file:
+
+    "/Applications/RE Degeneration.app/Contents/MacOS/red-launcher" --windowed --scale=3
+
+See README.md (in the app: Contents/Resources/red) for controls and all options.
+Licences: LICENSE and THIRD-PARTY.txt in the same folder.

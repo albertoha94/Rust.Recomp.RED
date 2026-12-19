@@ -40,6 +40,7 @@ mod objc;
 mod import;
 mod input;
 mod mcts;
+mod modal;
 mod menus;
 mod textures;
 mod threads;
@@ -67,10 +68,12 @@ mod sliders;
 mod sound;
 mod action;
 mod interact;
+mod steam_kbm;
 mod systext;
 mod dead;
 mod take;
 mod touch;
+mod trackpad;
 mod uikit;
 mod watchdog;
 mod window;
@@ -409,6 +412,7 @@ pub(crate) fn report_last_call() {
 
 fn main() {
     watchdog::install_crash_report();
+    window::use_system_sdl();
     let mut args: Vec<String> = std::env::args().collect();
     let strict = args.iter().any(|a| a == "--strict");
     args.retain(|a| a != "--strict");
