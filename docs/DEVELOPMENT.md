@@ -835,5 +835,7 @@ Popup, a row in Extras and the page of 36 (mock approved: `build/review-2026-12-
   (`achievements::WAITING`), the 5 s stay, so the popup comes about 5 s after the deed.
 
 **Checked** on Windows, hidden: keys, mouse, wheel, scroll bar, pad buttons; Italian; the popup with a message, the ladder's
-prompt, F1, the phone and the chapter's end; 60 fps before, during and after it. Builds and unit tests on the Deck.
-**Not checked:** earning one by playing a whole chapter; the Mac.
+prompt, F1, the phone and the chapter's end; 60 fps before, during and after it. On the Mac (M1) the same
+keys, mouse and pad buttons, the popup with F1 and the phone, the stand-in launcher, and no slowdown. On the Deck
+the build, the unit tests and the stand-in launcher. **Not checked:** earning one by playing a whole chapter; the popup
+and the page on the Deck.
