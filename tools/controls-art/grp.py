@@ -89,6 +89,7 @@ def glyph(s, dev, g, c):
     if kind == 'face': L.face_prompt(s, dev, g[1], c); return PROMPT / 2
     if kind == 'sys': L.sys_prompt(s, dev, g[1], c); return PROMPT / 2
     if kind == 'stick': L.stick_prompt(s, g[1] if len(g) > 1 else 'L', c); return PROMPT / 2 + 0.5
+    if kind == 'pad': pad_prompt(s, c); return PROMPT / 2
     if kind == 'dpad': L.dpad(s, c, PROMPT / 2 + 0.5, g[1]); return PROMPT / 2 + 0.5
 
 def row(s, dev, g, label, gx, y, side):

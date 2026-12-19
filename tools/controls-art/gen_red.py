@@ -38,6 +38,11 @@ def stick_prompt(s, side, c):
     r = L.PROMPT / 2 + 0.5; s.circ(c, r, L.ACCENT_HI); s.circ(c, r - 1.2, L.INK); s.circ(c, r - 2.4, L.ACCENT); s.circ(c, r - 3.2, L.INK)
     letter_at(s, c, side, 9.0)
 L.stick_prompt = stick_prompt
+def pad_prompt(s, c):
+    """the right trackpad (Steam Deck): the stick glyph's rings as rounded squares, with an R."""
+    for d, rad, col in ((6.5, 3.0, L.ACCENT_HI), (5.4, 2.1, L.INK), (4.7, 1.5, L.ACCENT), (4.1, 1.1, L.INK)):
+        s.rr([c[0] - d, c[1] - d, 2 * d, 2 * d], rad, col)
+    letter_at(s, c, 'R', 9.0)
 def panel(s, title):
     x, y, w, h = 40, 30, 400, 282
     s.rect([x, y, w, h], L.INK, 0.96); s.rect([x, y + h - 1, w, 1], L.ACCENT_HI); s.rect([x, y, w, 1], L.ACCENT_HI); s.rect([x + 16, 54, w - 32, 1], L.ACCENT_HI, 0.5)
@@ -45,6 +50,7 @@ def panel(s, title):
 L.panel = panel
 
 import ps_ns, ps7, grp, d3, kbd2
+grp.pad_prompt = pad_prompt
 def ns_letter(s, c, L_, q): letter_at(s, c, L_, 9.0 * q / 0.5 if q < 1 else 9.0)
 ps_ns.letter = ns_letter
 d3.install()  # Xbox, Deck, Switch in their 3D view
@@ -160,8 +166,9 @@ def deck_picture(s):
     # Reload [X] and Interact [A] under the drawing, each straight down from its button; Reload is the upper row, so
     # Interact's line passes right of it and no line meets a label
     X = U(1730, 520 + 3.4 / d3.KD); A = U(1777, 553 + 3.4 / d3.KD)
-    todo.append((('face', 'X'), 'Reload', X[0], yb, 'L')); line('RELOAD', [(X[0], yb - PH - 0.5), X], 'Reload', 'X')
-    todo.append((('face', 'A'), 'Interact', A[0], yb + STEP, 'L')); line('ACT', [(A[0], yb + STEP - PH - 0.5), A], 'Interact', 'A')
+    TP = U(1615, 655); todo.append((('pad',), 'Aim (hold L2)', TP[0], yb, 'L')); line('TP', [(TP[0], yb - PH), TP], 'Aim (hold L2)')
+    todo.append((('face', 'X'), 'Reload', X[0], yb + STEP, 'L')); line('RELOAD', [(X[0], yb + STEP - PH - 0.5), X], 'Reload', 'X')
+    todo.append((('face', 'A'), 'Interact', A[0], yb + 2 * STEP, 'L')); line('ACT', [(A[0], yb + 2 * STEP - PH - 0.5), A], 'Interact', 'A')
     DP = U(222, 512 + 7.2 / d3.KD + 2); bxp = DP[0] - PH - 5
     for i, (g_, lab) in enumerate(grp.DP_ROWS):
         y = yb + (i + 1) * STEP; todo.append((g_, lab, DP[0], y, 'R')); line('DP', [(bxp, y), (DP[0] - PH - 0.5, y)], lab)

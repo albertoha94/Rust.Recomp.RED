@@ -111,6 +111,15 @@ def stick_lit(s, c, r):
     s.circ((c[0] - r * 0.2, c[1] - r * 0.25), r * 0.2, STICK_TOP, 0.8)
 
 D_GRIP = [(1530, 845), (1600, 805), (1690, 745), (1770, 676), (1828, 610), (1858, 560)]   # upper edge of the right grip
+def pad_lit(s, r):
+    """used trackpad: its side below, the used buttons' rim, a gap, a lit face."""
+    s.rr([r[0] - 0.6, r[1] - 0.6 + 0.7, r[2] + 1.2, r[3] + 1.2], 2.6, SIDE)
+    s.rr([r[0] - 0.6, r[1] - 0.6, r[2] + 1.2, r[3] + 1.2], 2.6, ACCENT_HI, ACCENT)
+    s.rr([r[0] + 0.3, r[1] + 0.3, r[2] - 0.6, r[3] - 0.6], 2.0, INK)
+    s.rr([r[0] + 0.9, r[1] + 0.9, r[2] - 1.8, r[3] - 1.8], 1.6, DEEP, BODY)
+
+D_GRIP = [(1530, 845), (1600, 805), (1690, 745), (1770, 676), (1828, 610), (1858, 560)]   # upper edge of the right grip
+
 def deck(s, cx, cy):
     U = lambda x, y: (cx + (x - DC) * KD, cy + (y - DY) * KD)
     P = lambda pts: [U(*p) for p in pts]
@@ -150,13 +159,13 @@ def deck(s, cx, cy):
     s.poly([(x0 + w * 0.08, y0), (x0 + w * 0.42, y0), (x0 + w * 0.22, y0 + h), (x0, y0 + h), (x0, y0 + h * 0.55)], ACCENT_HI, None, 0.045)
     s.poly([(x0 + w * 0.47, y0), (x0 + w * 0.55, y0), (x0 + w * 0.35, y0 + h), (x0 + w * 0.27, y0 + h)], ACCENT_HI, None, 0.03)
     stroke(s, [(x0 + 1.5, y0 + 0.4), (x0 + w - 1.5, y0 + 0.4)], 0.4, ACCENT_HI, 0.18)
-    # trackpads: inset squares with a soft rim
-    for x0_ in (298, 1520):
-        r = R(x0_, 592, 190, 112)
-        s.rr([r[0] - 0.6, r[1] - 0.6, r[2] + 1.2, r[3] + 1.2], 2.6, DIM, SIDE, 0.7)
-        s.rr(r, 2.2, SIDE, BODY)
-        s.rr([r[0] + 0.7, r[1] + 0.8, r[2] - 1.4, r[3] - 1.3], 1.8, WELL, (0.10, 0.065, 0.035))
-        stroke(s, [(r[0] + 1.6, r[1] + 0.9), (r[0] + r[2] - 1.6, r[1] + 0.9)], 0.45, INK, 0.9)
+    # trackpads: the left one (does nothing in the game) an inset square with a soft rim, the right one (aims) lit
+    r = R(298, 592, 190, 112)
+    s.rr([r[0] - 0.6, r[1] - 0.6, r[2] + 1.2, r[3] + 1.2], 2.6, DIM, SIDE, 0.7)
+    s.rr(r, 2.2, SIDE, BODY)
+    s.rr([r[0] + 0.7, r[1] + 0.8, r[2] - 1.4, r[3] - 1.3], 1.8, WELL, (0.10, 0.065, 0.035))
+    stroke(s, [(r[0] + 1.6, r[1] + 0.9), (r[0] + r[2] - 1.6, r[1] + 0.9)], 0.45, INK, 0.9)
+    pad_lit(s, R(1520, 592, 190, 112))
     # STEAM / ... : small raised pills, no words (three dots on ...)
     pill3(s, U(450, 746), 8.6, 3.2); c = U(1557, 746); pill3(s, c, 8.6, 3.2)
     for dx in (-1.4, 0, 1.4): s.circ((c[0] + dx, c[1]), 0.38, DIM)

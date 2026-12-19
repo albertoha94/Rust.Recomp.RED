@@ -750,5 +750,5 @@ On the Mac also once in a visible window: never black, in the window and in full
 frames go on under its menu. Option+Return and a quit during a held event pump: hidden window only. SDL 2 on macOS reads Option from
 its own flags-changed event, so a test must send that too, not only Return with the Option flag.
 
-**Not checked:** Option+Return in a visible window on macOS, the Deck's controls and trackpad by hand,
-Gaming Mode. The F1 picture doesn't show the Deck's trackpad yet (needs a mock and the user's approval).
+**Not checked:** going into full screen with Option+Return and out with the green button, or the reverse (each alone works in a visible window), the Deck's controls and trackpad by hand,
+Gaming Mode. The Deck's F1 picture names the right trackpad since 2026-12-18 (mock `build/review-2026-12-14/mocks-deck-trackpad`).
