@@ -54,13 +54,20 @@ static MESSAGE_STEP: Signal = Signal::new(0xa974c);
 /// The message object last opened or stepped (0: none yet).
 static MESSAGE_OBJ: AtomicU32 = AtomicU32::new(0);
 
+/// The cutscene manager's step (0xa7934, `r0` = the manager). It counts only
+/// while a scene plays, by the scene's name hash at manager + 0x74 (0 once it
+/// ended), and only in a level: the logos before the title have one too. Until 2026-12-19 the signal was
+/// 0xf72ec, which is the test of one character against another: it never ran
+/// in a scene with Leon alone (no Next / Skip, dead keys on timed circles).
+const CUTSCENE_STEP: u32 = 0xa7934;
+static STORY: Signal = Signal::new(CUTSCENE_STEP);
+
 /// Screens out of gameplay: a function that runs every step of that
 /// screen only, and the screen's table (screens.rs). On a tie (two ran this
 /// frame) the later entry wins, so sub-screens come after the title.
-static SCREENS: [(Signal, &Screen); 11] = [
+static SCREENS: [(Signal, &Screen); 10] = [
     (Signal::new(0xaee70), &screens::TITLE),
     (Signal::new(0xbced0), &screens::DIFFICULTY),
-    (Signal::new(0xf72ec), &screens::STORY),
     (Signal::new(0x9a76c), &screens::RADIO),
     (Signal::new(0xa8838), &screens::OPTIONS),
     (Signal::new(0xa08c8), &screens::EXTRAS),
@@ -90,7 +97,7 @@ static PAGES: [(Signal, &Screen); 4] = [
 ];
 
 fn signals() -> impl Iterator<Item = &'static Signal> {
-    [&GAMEPLAY, &NOT_AIMING, &ACTION, &MESSAGE_OPEN, &MESSAGE_STEP].into_iter().chain(SCREENS.iter().map(|e| &e.0)).chain(PAGES.iter().map(|e| &e.0))
+    [&GAMEPLAY, &STORY, &NOT_AIMING, &ACTION, &MESSAGE_OPEN, &MESSAGE_STEP].into_iter().chain(SCREENS.iter().map(|e| &e.0)).chain(PAGES.iter().map(|e| &e.0))
 }
 
 /// The functions to hook.
@@ -102,6 +109,9 @@ pub fn hooks() -> Vec<u32> {
 pub fn on_enter(addr: u32, r0: u32, frame: u64) {
     if addr == MESSAGE_OPEN.addr || addr == MESSAGE_STEP.addr {
         MESSAGE_OBJ.store(r0, Relaxed);
+    }
+    if addr == CUTSCENE_STEP && crate::host_mut().rd32(r0 + 0x74) == 0 {
+        return;
     }
     for s in signals() {
         if s.addr == addr {
@@ -146,11 +156,16 @@ pub fn message_up(frame: u64) -> bool {
     MESSAGE_OPEN.last.load(Relaxed) > frame || (MESSAGE_STEP.recent(frame, 3) && crate::host_mut().rd8(m + 0xa4) != 0)
 }
 
+/// A cutscene played during this presented frame, out of gameplay.
+fn story_now(frame: u64) -> bool {
+    STORY.last.load(Relaxed) > frame && !gameplay_now(frame) && crate::take::in_level(frame)
+}
+
 /// A screen the port knows (title, phone, radio, story...) ran during this
 /// presented frame: read at draw time (gfx.rs), before the input pass has
 /// seen it.
 pub fn screen_now(frame: u64) -> bool {
-    crate::round::up(frame) || crate::take::up(frame) || crate::dead::up(frame) || crate::results::up(frame) || crate::menus::screen(frame).is_some() || SCREENS.iter().any(|e| e.0.last.load(Relaxed) > frame)
+    crate::round::up(frame) || crate::take::up(frame) || crate::dead::up(frame) || crate::results::up(frame) || crate::menus::screen(frame).is_some() || SCREENS.iter().any(|e| e.0.last.load(Relaxed) > frame) || story_now(frame)
 }
 
 /// The radio ran during this presented frame or the one before, and not the
@@ -184,7 +199,9 @@ pub fn screen(frame: u64) -> Option<&'static Screen> {
     if crate::take::case_full(frame) {
         return Some(&screens::CASE_FULL);
     }
-    let s = SCREENS.iter().filter(|e| e.0.recent(frame, 5)).max_by_key(|e| e.0.last.load(Relaxed)).map(|e| e.1)?;
+    let s = SCREENS.iter().filter(|e| e.0.recent(frame, 5)).max_by_key(|e| e.0.last.load(Relaxed)).map(|e| e.1);
+    // Last: the title's background and the radio may have a scene under them.
+    let Some(s) = s else { return (STORY.recent(frame, 5) && !in_gameplay(frame) && crate::take::in_level(frame)).then_some(&screens::STORY) };
     if std::ptr::eq(s, &screens::PHONE_MAP) {
         // Items and the pages over it say so themselves, every step.
         if let Some(p) = crate::phone::screen(frame) {

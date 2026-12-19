@@ -131,6 +131,13 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32, frame: u64) {
     }
 }
 
+/// A level is running (its frames' owner stepped in the last few frames): not
+/// the title, nor the scene behind the logos before it.
+pub fn in_level(frame: u64) -> bool {
+    let at = FRAME_AT.load(Relaxed);
+    at != 0 && at + 5 > frame
+}
+
 /// The take screen is up (its last step was in the last few frames).
 pub fn up(frame: u64) -> bool {
     OPEN.load(Relaxed) && LAST.load(Relaxed) + 10 > frame

@@ -101,7 +101,8 @@ functions are hooked (`main.rs` `add_hook` sets bit 2 in the coverage table; `rc
 |---|---|---|
 | gameplay | 0x86d14 | every step of gameplay (not menus, phone, cutscenes, radio, attract demo) |
 | not aiming | 0xe4b00 | every gameplay step except while aiming |
-| title / difficulty / story / radio | 0xaee70 / 0xbced0 / 0xf72ec / 0x9a76c | every step of that screen (0x9a76c also on the phone) |
+| title / difficulty / radio | 0xaee70 / 0xbced0 / 0x9a76c | every step of that screen (0x9a76c also on the phone) |
+| story (cutscenes) | 0xa7934 with the manager's +0x74 not 0, in a level | every step of a scene (0xf72ec until 2026-12-19, wrong: last section) |
 | options / extras / phone | 0xa8838 / 0xa08c8 / 0xa8a50 | every step of that screen |
 | phone pages: map / items / log + key items / options | 0xdf6d4 / 0xd3a38 / 0x7b0b4 / 0xf55be | once, as the page opens (the handlers that run every step: 2026-12-16, last section) |
 
@@ -866,3 +867,28 @@ Layout A of the mock (`build/review-2026-12-14/mocks-mouse-aim`). `mouse_speed.r
 **Checked** hidden, scripted, on Windows, the Mac and the Deck: both pages by keys, pad buttons and clicks; the aim's angles at
 0, 5 and 8 and with Invert, which way the stick goes too; Restore; a restart. On Windows also a drag and the five
 languages (the new row stays in English, as Achievements does). **Not checked:** the Deck's trackpad by hand (it shares the mouse's code).
+
+## 2026-12-19: every chapter, cutscene and Tyrant fight checked
+
+- **Load any level** (tests only, a build whose control file can `call`): M = 0x104cf0(0x100), zeroed; +0x10 = 1, +0x14 the
+  level's name, +0x34 the spawn's name hash (djb2, lower case). 0x9e3a0(M) opens the chapter end and its Continue loads the level. Set the mission
+  (S+0x74) and step (S+0x75) bytes before Continue, S = `*(0x238d18)`. A spawn name the level doesn't have stops the game.
+- **Cutscenes**: manager MG = `*(0x238d48)`; 0xa77cc(MG, hash, 0) plays one, 0xa7934(MG) steps it; +0x74 the playing scene's hash (0 once
+  ended), +0x60 the timed circle on screen (its +0x10: 5 up, 6 down, 7 left, 8 right), +0x78 failed, +0x7c wrong.
+- **Bug fixed: scenes with Leon alone weren't known as scenes.** The "story" signal was 0xf72ec, the test of one character
+  against another, so it never ran with a single character. There was no Next / Skip bar, and the timed circles' keys did nothing, so Leon died:
+  chapter 2 (the engine), 5 (the explosion) and 10 (the lift). Now the manager's step, and only in a level
+  (`take::in_level`), because the logos before the title have a scene behind them.
+- **Characters and items by name**: the name table holds pairs (hash, object), and the object's +4 is the same hash. Position = `*(object+0x1c)` + 0x38,
+  health = `*(object+0x58)` + 0x14 (Tyrants: 132, 297, 264). Leon's direction = `*(P+0x48)` + 0x14 (4096 a turn, 0 is +z, 1024 is -x).
+- **Actions the prompt draws without a name**: `ID_Ingame_Enter`, `ID_Ingame_Exit` (the planes' doors),
+  `ID_Ingame_Check` (switches, 0x2b70907f) and `ID_Ingame_Talk`. Doors whose data says `ID_Ingame_Use` offer Open.
+- **The countdown** (chapters 8 and 9: vipplane, planecargo, planeexit) is drawn at the same place as the port's action prompt, which covers its middle. Not changed.
+- Aiming on top of an item is refused: the game's Take comes first.
+
+**Checked** hidden, scripted. On Windows, the Mac and the Deck 49 checkpoints of the 11 chapters load and play, up to the
+ending and the credits. On Windows also all the story's cutscenes by name, and the three Tyrants shot
+down to their last scene and achievement (their health lowered near the end), then the last switch and chapter 11's results. The
+first Tyrant also on the Mac and the Deck, the second on the Mac, the third on the Deck. On the Deck the second fight's countdown ran out
+(no bullets left): "You Are Dead", as it should. 60 fps in the levels and the fights.
+**Not checked:** playing from one end to the other by hand; `Talk` with the merchant on screen.

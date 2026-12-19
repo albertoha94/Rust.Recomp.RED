@@ -22,7 +22,10 @@ Day-by-day details: `DEVELOPMENT.md`.
   deletes the other of its two save files with `remove`, which the port didn't have). CONTINUE checked with a copy
   of the user's save.
 
-Not checked yet: the story played to its end, real PS5 / Switch controllers, the Steam Deck's controls by hand
+- **Every chapter was loaded and tried by script** on 2026-12-19, with all cutscenes and the three Tyrant fights (last section
+  of `DEVELOPMENT.md`). Open: the countdown is covered by the action prompt; Enter, Exit, Check and Talk have no name in it.
+
+Not checked yet: the story played from start to end by hand, real PS5 / Switch controllers, the Steam Deck's controls by hand
 and in Gaming Mode, a real controller on a Mac (wired Xbox ones are
 supported since 2026-12-19, SDL3 and libusb as in RE4, but only checked without one), Linux systems other than SteamOS.
 
