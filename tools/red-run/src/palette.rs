@@ -23,10 +23,7 @@ pub const WHITE: [f32; 3] = [0.93, 0.95, 0.94];
 /// Dark and dim shades of the accent (controls picture drawings).
 pub const DIM: [f32; 3] = [0.27, 0.40, 0.40];
 pub const BODY: [f32; 3] = [0.09, 0.17, 0.17];
-pub const BODY_LOW: [f32; 3] = [0.05, 0.09, 0.09];
-pub const WELL: [f32; 3] = [0.02, 0.05, 0.05];
 pub const DEEP: [f32; 3] = [0.17, 0.30, 0.30];
-pub const STICK_TOP: [f32; 3] = [0.62, 0.86, 0.86];
 
 /// A palette colour with an opacity.
 pub const fn rgba(c: [f32; 3], a: f32) -> [f32; 4] {

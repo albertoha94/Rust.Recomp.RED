@@ -81,9 +81,16 @@ pub struct Ui {
     pub frame_cost: f64,
     /// MPMoviePlayerViewController -> its MPMoviePlayerController.
     pub movies: HashMap<u32, u32>,
-    /// Movie players told to play: they "finish" on the next run-loop pass
-    /// (no video decoder yet: the FMVs are skipped).
+    /// Movies that ended or were skipped: their players "finish" on the next
+    /// run-loop pass.
     pub movie_done: Vec<u32>,
+    /// MPMoviePlayerController -> its file.
+    pub movie_url: HashMap<u32, String>,
+    /// The movie on screen (movie.rs), and its picture's memory.
+    pub movie: Option<crate::movie::Movie>,
+    pub movie_rgb: Vec<u8>,
+    /// --no-movies: skip them at once.
+    pub no_movies: bool,
 }
 
 impl Ui {
@@ -113,6 +120,10 @@ impl Ui {
             frame_cost: 0.0,
             movies: HashMap::new(),
             movie_done: Vec::new(),
+            movie_url: HashMap::new(),
+            movie: None,
+            movie_rgb: Vec::new(),
+            no_movies: false,
         }
     }
     pub fn now(&self) -> f64 {
@@ -284,6 +295,7 @@ pub fn run_loop(h: &mut Host, c: &mut Cpu) {
                 if c.halt == 0 && !h.ui.stop && !crate::modal::quit_asked() {
                     crate::threads::yield_now(h);
                     crate::audio::pump(h, c);
+                    movie_frame(h);
                 } else {
                     // The end (Quit in the Dock, the game's own exit) can't
                     // wait for the system's loop: it lasts as long as the
@@ -304,10 +316,14 @@ pub fn run_loop(h: &mut Host, c: &mut Cpu) {
                 break;
             }
         }
+        if h.ui.movie.is_some() {
+            movie_input(h, &mut events);
+        }
         crate::input::pump(h, c, events);
-        // Skipped movies end here, after the game's `play` returned.
+        movie_frame(h);
+        // Movies that ended (or were skipped) finish here, after the game's
+        // `play` returned.
         for p in std::mem::take(&mut h.ui.movie_done) {
-            h.ui.log.push("movie skipped (no video decoder yet)".into());
             post(h, c, "MPMoviePlayerPlaybackDidFinishNotification", p);
         }
         if c.halt != 0 {
@@ -384,6 +400,10 @@ pub fn run_loop(h: &mut Host, c: &mut Cpu) {
         // Fired one-shot and invalidated timers are gone for good (else the
         // list grows by 20 a second and every pass of this loop walks it).
         h.ui.timers.retain(|t| t.valid);
+        // Wake for the movie's next picture too.
+        if let Some(m) = h.ui.movie.as_ref() {
+            next = next.min(m.next_at());
+        }
         if !fired {
             // Nothing to do for 10 seconds with no timer: the game is waiting
             // for something this runner doesn't do yet.
@@ -571,22 +591,129 @@ pub fn after_present(h: &mut Host) {
     }
 }
 
+// ---------------------------------------------------------------- movies
+
+/// Starts the movie of player `p` (movie.rs), or finishes it at once with
+/// --no-movies or when the file can't be played.
+fn start_movie(h: &mut Host, p: u32) {
+    if h.ui.movie.as_ref().is_some_and(|m| m.player == p) || h.ui.movie_done.contains(&p) {
+        return;
+    }
+    let url = h.ui.movie_url.get(&p).cloned().unwrap_or_default();
+    let name = url.rsplit('/').next().unwrap_or_default().to_string();
+    let opened = if h.ui.no_movies || h.gfx.is_none() {
+        Err("--no-movies".to_string())
+    } else {
+        h.fs.read_all(&url).ok_or_else(|| format!("{url}: not found")).and_then(|d| crate::movie::open(p, &name, d))
+    };
+    match opened {
+        Ok((mut m, sound)) => {
+            end_movie(h); // one at a time
+            let frame = h.gfx.as_ref().map_or(0, |g| g.frames);
+            h.ui.log.push(format!("movie {name} at frame {frame}: {} x {}, {:.1} s{}", m.size.0, m.size.1, m.duration, if sound.is_some() { ", sound" } else { "" }));
+            if let Some(s) = sound {
+                crate::audio::play_movie_sound(h, p, s);
+            }
+            m.start = h.ui.now();
+            h.ui.movie = Some(m);
+            if let Some(g) = h.gfx.as_mut() {
+                g.movie_on = true;
+            }
+        }
+        Err(e) => {
+            h.ui.log.push(format!("movie {name} skipped: {e}"));
+            h.ui.movie_done.push(p);
+        }
+    }
+}
+
+/// Takes the movie off the screen; its player finishes on the next pass.
+fn end_movie(h: &mut Host) {
+    if let Some(m) = h.ui.movie.take() {
+        let frame = h.gfx.as_ref().map_or(0, |g| g.frames);
+        h.ui.log.push(format!("movie {} off at {:.1} s, frame {frame}: {} pictures shown", m.name, h.ui.now() - m.start, m.frames_shown));
+        crate::audio::stop_movie_sound(h, m.player);
+        crate::frametime::pause();
+        h.ui.movie_done.push(m.player);
+    }
+    if let Some(g) = h.gfx.as_mut() {
+        g.movie_on = false;
+    }
+}
+
+/// A movie on screen takes the input: a press skips it and doesn't reach the
+/// game. Releases do (a key held from before mustn't stay down).
+fn movie_input(h: &mut Host, events: &mut Vec<crate::window::Input>) {
+    use crate::window::Input as I;
+    use sdl2::keyboard::Scancode as K;
+    let frame = h.gfx.as_ref().map_or(0, |g| g.frames);
+    events.extend(crate::input::due_script(h, frame));
+    let skip = events.iter().any(|e| match e {
+        I::Key(k, true, _) => matches!(k, K::Return | K::KpEnter | K::Space | K::Escape | K::E | K::Backspace),
+        I::Pad(_, true) | I::Mouse(0, ..) => true,
+        _ => false,
+    });
+    events.retain(|e| !matches!(e, I::Key(_, true, _) | I::Pad(_, true) | I::Mouse(0 | 1, ..) | I::RightMouse(true)));
+    if skip {
+        end_movie(h);
+    }
+}
+
+/// Shows the movie's picture due now; ends it after its last one.
+fn movie_frame(h: &mut Host) {
+    let now = h.ui.now();
+    let Some(m) = h.ui.movie.as_mut() else { return };
+    let t = now - m.start;
+    if t >= m.duration {
+        end_movie(h);
+        return;
+    }
+    match m.advance(t, &mut h.ui.movie_rgb) {
+        Ok(false) => return,
+        Ok(true) => m.frames_shown += 1,
+        Err(e) => {
+            h.ui.log.push(format!("movie: {e}"));
+            end_movie(h);
+            return;
+        }
+    }
+    let (w, ht) = m.size;
+    if let Some(g) = h.gfx.as_mut() {
+        unsafe { g.show_movie(&h.ui.movie_rgb, w, ht) };
+    }
+    after_present(h);
+}
+
 // ---------------------------------------------------------------- native methods
 
 pub fn native_imp(class: &str, meta: bool, s: &str) -> Option<NativeImp> {
     Some(match (class, meta, s) {
-        // ---- MediaPlayer: movies are skipped for now (finished at once).
-        ("MPMoviePlayerViewController", false, "initWithContentURL:") => |h, _, m| {
+        // ---- MediaPlayer: movies play over the whole window (movie.rs).
+        ("MPMoviePlayerViewController", false, "initWithContentURL:") => |h, c, m| {
             let cls = objc::native_class(h, "MPMoviePlayerController");
             let p = objc::alloc_instance(h, cls);
             h.ui.movies.insert(m.this, p);
+            let url = m.arg(h, c, 0);
+            let url = objc::string_of(h, url).unwrap_or_default();
+            h.ui.movie_url.insert(p, url);
             m.this
         },
         ("MPMoviePlayerViewController", false, "moviePlayer") => |h, _, m| h.ui.movies.get(&m.this).copied().unwrap_or(0),
-        ("MPMoviePlayerController", false, "initWithContentURL:") => |_, _, m| m.this,
+        ("MPMoviePlayerController", false, "initWithContentURL:") => |h, c, m| {
+            let url = m.arg(h, c, 0);
+            let url = objc::string_of(h, url).unwrap_or_default();
+            h.ui.movie_url.insert(m.this, url);
+            m.this
+        },
         ("MPMoviePlayerController", false, "play") => |h, _, m| {
-            if !h.ui.movie_done.contains(&m.this) {
-                h.ui.movie_done.push(m.this);
+            start_movie(h, m.this);
+            0
+        },
+        // By the game: no finish notification for it.
+        ("MPMoviePlayerController", false, "stop") => |h, _, m| {
+            if h.ui.movie.as_ref().is_some_and(|v| v.player == m.this) {
+                end_movie(h);
+                h.ui.movie_done.retain(|&p| p != m.this);
             }
             0
         },
@@ -594,9 +721,7 @@ pub fn native_imp(class: &str, meta: bool, s: &str) -> Option<NativeImp> {
         ("UIViewController", false, "presentMoviePlayerViewControllerAnimated:") => |h, c, m| {
             let vc = m.arg(h, c, 0);
             if let Some(&p) = h.ui.movies.get(&vc) {
-                if !h.ui.movie_done.contains(&p) {
-                    h.ui.movie_done.push(p);
-                }
+                start_movie(h, p);
             }
             0
         },
@@ -605,6 +730,13 @@ pub fn native_imp(class: &str, meta: bool, s: &str) -> Option<NativeImp> {
         ("UIColor", true, "blackColor" | "clearColor" | "whiteColor" | "colorWithRed:green:blue:alpha:" | "colorWithWhite:alpha:") => {
             |h, _, _| singleton(h, "UIColor")
         }
+        // A URL here is its path.
+        ("NSURL", false, "initFileURLWithPath:" | "initWithString:") => |h, c, m| {
+            let s = m.arg(h, c, 0);
+            let p = objc::string_of(h, s).unwrap_or_default();
+            h.objc.objs.insert(m.this, objc::Obj::Str(p));
+            m.this
+        },
         ("NSURL", true, "fileURLWithPath:" | "URLWithString:") => |h, c, m| {
             let s = m.arg(h, c, 0);
             let p = objc::string_of(h, s).unwrap_or_default();
@@ -891,6 +1023,12 @@ pub fn native_imp(class: &str, meta: bool, s: &str) -> Option<NativeImp> {
         },
         ("EAGLContext", false, "presentRenderbuffer:") => |h, _, _| {
             let extra = h.gfx.as_ref().is_some_and(|g| g.extra);
+            if h.gfx.as_ref().is_some_and(|g| g.movie_on) {
+                // Under a movie the game's frames are neither shown nor
+                // counted, nor do they wait for the screen: wait here.
+                crate::threads::sleep(h, 0.01);
+                return 1;
+            }
             if let Some(g) = h.gfx.as_mut() {
                 unsafe { g.present() };
             }

@@ -12,8 +12,9 @@ plist = "1.8.0"
 # PNG read/write for replacement textures (already built for zip)
 flate2 = "1.1"
 crc32fast = "1.5"
-# MP3 decoding for AVAudioPlayer (the version touchHLE uses)
-symphonia = { version = "0.6.0", default-features = false, features = ["mp3"] }
+# MP3 decoding for AVAudioPlayer (the version touchHLE uses); AAC in MP4: the
+# intro movie's sound (movie.rs)
+symphonia = { version = "0.6.0", default-features = false, features = ["mp3", "aac", "isomp4"] }
 # touchHLE's rust-sdl2 fork (the revision touchHLE builds; SDL2 source is bundled)
 sdl2 = { git = "https://github.com/touchHLE/rust-sdl2", tag = "touchHLE-3", features = ["bundled", "static-link"] }
 

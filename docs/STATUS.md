@@ -211,8 +211,9 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
 
 ## Known issues and next steps
 
-1. **Movies are skipped** (no video decoder): the intro movie and any cutscene movies. Cutscenes rendered by the
-   engine play.
+1. **The intro movie plays** since 2026-12-18 (`movie.rs`, `mpeg4.rs`; it is the game's only movie). Its sound
+   matches FFmpeg's, but nobody has listened to it in the game yet. Scripted runs that start a new game pass
+   `--no-movies`, or their frame numbers move.
 2. **Play further**: the first level end to end, saving and loading (`Documents/`), the options / extras menus,
    the phone menu. Each new area can hit a function the analyzer missed: the run stops with
    `halt 2 at 0xADDR (lr ...)`. So far each such miss was a rule in `DEVELOPMENT.md` (mixed-mode factory
@@ -231,8 +232,7 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
 6. The release path was checked end to end on 2026-12-18 (zip, `red-prepare`, two hidden starts): setup takes about
    20 s on the developer's PC. Setup itself upscales nothing: all 38 listed images are made at run time, so a
    background worker upscales them one at a time while playing (`esrgan::later`), for the next start.
-7. ReVS / RE4 leftovers not used by RE:D: `font.rs` (Bio4 font), `--player` / `--gk-peer` options. Harmless;
-   remove when convenient.
+7. ReVS / RE4 leftovers not used by RE:D: `--player` / `--gk-peer` options. Harmless; remove when convenient.
 8. 82 blob "functions" are not translated (NEON, coprocessor, `udf`): data decoded as code so far. If a run ever
    stops in one, look again.
 9. **Greyed menu entries (fixed 2026-12-13)**: read from the same fields the game's setup functions test, in

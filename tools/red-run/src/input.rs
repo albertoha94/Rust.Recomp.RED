@@ -454,7 +454,7 @@ fn parse_key(v: &mut Vec<(u64, Scripted)>, f1: u64, f2: u64, name: &str) {
 
 /// Scripted input due at presented frame `frame`, as window events (so a
 /// scripted press does exactly what a real one does).
-fn due_script(h: &Host, frame: u64) -> Vec<Input> {
+pub fn due_script(h: &Host, frame: u64) -> Vec<Input> {
     let mut ks = KEY_SCRIPT.lock().unwrap();
     let mut out = Vec::new();
     while let Some(&(f, e)) = ks.first() {
@@ -1043,7 +1043,7 @@ fn take_screen(h: &mut Host, s: &mut State, frame: u64) {
 /// does nothing. The choice presses the game's own button (not drawn) once
 /// the game takes it. dead.rs draws it.
 fn dead_screen(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
-    use crate::dead::{self, Act as D};
+    use crate::dead;
     if s.dead_seen != dead::serial() {
         s.dead_seen = dead::serial();
         dead_opened(s);

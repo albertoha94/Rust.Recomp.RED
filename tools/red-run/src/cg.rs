@@ -97,6 +97,11 @@ pub fn present(h: &mut Host, img: u32) {
             }
         }
     }
+    if h.gfx.as_ref().is_some_and(|g| g.movie_on) {
+        // Under a movie the game's frames are neither shown nor counted.
+        crate::threads::sleep(h, 0.01);
+        return;
+    }
     let (w, hh) = (i.w, i.h);
     let rgba = std::mem::take(&mut h.cg.images.get_mut(&img).unwrap().rgba);
     if let Some(g) = h.gfx.as_mut() {

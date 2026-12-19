@@ -265,10 +265,6 @@ pub fn mix(h: &mut Host, c: &mut Cpu, mix: &mut [(i32, i32)], out_rate: u32) {
     }
 }
 
-pub fn active(h: &Host) -> bool {
-    h.queues.list.iter().any(|q| q.running && !q.disposed)
-}
-
 /// RED_AUDIOLOG=1: when a queue's buffers go from quiet to sound, the
 /// queue, the buffer's peak and the frame (which game action makes a sound).
 fn audio_log(h: &Host, aq: u32, buf: u32) {

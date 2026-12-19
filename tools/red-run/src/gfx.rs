@@ -41,6 +41,10 @@ pub struct Gfx {
     strings: HashMap<u32, u32>,
     present_fbo: u32,
     present_tex: u32,
+    /// Texture for the movie's pictures (movie.rs).
+    movie_tex: u32,
+    /// A movie covers the window: the game's own frames aren't shown.
+    pub movie_on: bool,
     /// Rotation (degrees, counter-clockwise) from the portrait renderbuffer to
     /// the landscape window.
     pub rotation: f32,
@@ -744,7 +748,7 @@ impl Gfx {
         let _ = RENDER_SCALE.set(scale.clamp(1, 8));
         println!("render scale: {}", render_scale());
         let ctx = GLES1OnGL2Context::new(&mut window)?;
-        let mut g = Gfx { window, ctx, strings: HashMap::new(), present_fbo: 0, present_tex: 0, rotation, frames: 0, extra: false, extra_frames: 0, pointer: None, pointer_live: false, focus: None, badges: Vec::new(), ui: Vec::new(), ui_for: UiFor::Menu, ui_notice: 0, scheme: crate::actions::Scheme::Keyboard, ui_prompt: 0..0, capture_next: false, captured: None };
+        let mut g = Gfx { window, ctx, strings: HashMap::new(), present_fbo: 0, present_tex: 0, movie_tex: 0, movie_on: false, rotation, frames: 0, extra: false, extra_frames: 0, pointer: None, pointer_live: false, focus: None, badges: Vec::new(), ui: Vec::new(), ui_for: UiFor::Menu, ui_notice: 0, scheme: crate::actions::Scheme::Keyboard, ui_prompt: 0..0, capture_next: false, captured: None };
         let desc = unsafe { g.gl().driver_description() };
         println!("OpenGL: {}", desc.replace('\n', ", "));
         Ok(g)
@@ -757,6 +761,9 @@ impl Gfx {
     /// Shows a whole software-rendered frame (RGBA8, rows top to bottom) in
     /// the window, rotated like the GL path (the Airplay surface, cg.rs).
     pub unsafe fn present_pixels(&mut self, rgba: &[u8], w: u32, h: u32) {
+        if self.movie_on {
+            return;
+        }
         let (ww, wh) = self.window.drawable_size();
         let rotation = self.rotation;
         let mut tex = self.present_tex;
@@ -832,6 +839,104 @@ impl Gfx {
         self.frames += 1;
     }
 
+    /// Shows one movie frame (RGB rows top down) over the whole window (its own
+    /// aspect kept, black around it) and counts it as a presented frame. Leaves the game's GL state as it was.
+    pub unsafe fn show_movie(&mut self, rgb: &[u8], w: u32, h: u32) {
+        let (ww, wh) = self.window.drawable_size();
+        let mut tex = self.movie_tex;
+        {
+            let _g = self.gl();
+            use gl21 as gl;
+            let game_err = gl::GetError();
+            let geti = |p: u32| {
+                let mut v = 0;
+                gl::GetIntegerv(p, &mut v);
+                v
+            };
+            let old_fb = geti(gl::FRAMEBUFFER_BINDING_EXT) as u32;
+            let old_active = geti(gl::ACTIVE_TEXTURE) as u32;
+            let old_client = geti(gl::CLIENT_ACTIVE_TEXTURE) as u32;
+            let old_array = geti(gl::ARRAY_BUFFER_BINDING) as u32;
+            let old_unpack = geti(gl::UNPACK_ALIGNMENT);
+            gl::PushAttrib(gl::ALL_ATTRIB_BITS);
+            gl::PushClientAttrib(gl::CLIENT_ALL_ATTRIB_BITS);
+            gl::ActiveTexture(gl::TEXTURE1);
+            gl::Disable(gl::TEXTURE_2D);
+            gl::ActiveTexture(gl::TEXTURE0);
+            gl::ClientActiveTexture(gl::TEXTURE0);
+            let old_tex = geti(gl::TEXTURE_BINDING_2D) as u32;
+            if tex == 0 {
+                gl::GenTextures(1, &mut tex);
+            }
+            gl::BindFramebufferEXT(gl::FRAMEBUFFER_EXT, 0);
+            gl::BindTexture(gl::TEXTURE_2D, tex);
+            gl::PixelStorei(gl::UNPACK_ALIGNMENT, 1);
+            gl::TexImage2D(gl::TEXTURE_2D, 0, gl::RGB as _, w as _, h as _, 0, gl::RGB, gl::UNSIGNED_BYTE, rgb.as_ptr() as *const _);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::LINEAR as _);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR as _);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_S, gl::CLAMP_TO_EDGE as _);
+            gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_WRAP_T, gl::CLAMP_TO_EDGE as _);
+            gl::Viewport(0, 0, ww as _, wh as _);
+            gl::ClearColor(0.0, 0.0, 0.0, 1.0);
+            gl::Clear(gl::COLOR_BUFFER_BIT);
+            // The movie keeps its own aspect ratio inside the window.
+            let k = (ww as f32 / w as f32).min(wh as f32 / h as f32);
+            let (vw, vh) = (w as f32 * k, h as f32 * k);
+            gl::Viewport(((ww as f32 - vw) / 2.0).round() as _, ((wh as f32 - vh) / 2.0).round() as _, vw.round() as _, vh.round() as _);
+            for cap in [
+                gl::LIGHTING, gl::DEPTH_TEST, gl::BLEND, gl::CULL_FACE, gl::FOG, gl::ALPHA_TEST, gl::SCISSOR_TEST,
+                gl::STENCIL_TEST, gl::COLOR_MATERIAL, gl::MATRIX_PALETTE_ARB,
+            ] {
+                gl::Disable(cap);
+            }
+            gl::ColorMask(1, 1, 1, 1);
+            gl::Enable(gl::TEXTURE_2D);
+            gl::TexEnvi(gl::TEXTURE_ENV, gl::TEXTURE_ENV_MODE, gl::REPLACE as _);
+            gl::BindBuffer(gl::ARRAY_BUFFER, 0);
+            for mode in [gl::TEXTURE, gl::PROJECTION, gl::MODELVIEW] {
+                gl::MatrixMode(mode);
+                gl::PushMatrix();
+                gl::LoadIdentity();
+            }
+            gl::Begin(gl::QUADS);
+            // Rows are top down: v = 0 is the top of the picture.
+            for (u, v) in [(0.0, 1.0), (1.0, 1.0), (1.0, 0.0), (0.0, 0.0)] {
+                gl::TexCoord2f(u, v);
+                gl::Vertex2f(u * 2.0 - 1.0, 1.0 - v * 2.0);
+            }
+            gl::End();
+            for mode in [gl::TEXTURE, gl::PROJECTION, gl::MODELVIEW] {
+                gl::MatrixMode(mode);
+                gl::PopMatrix();
+            }
+            gl::PixelStorei(gl::UNPACK_ALIGNMENT, old_unpack);
+            gl::BindTexture(gl::TEXTURE_2D, old_tex);
+            gl::BindBuffer(gl::ARRAY_BUFFER, old_array);
+            gl::PopClientAttrib();
+            gl::PopAttrib();
+            gl::ActiveTexture(old_active);
+            gl::ClientActiveTexture(old_client);
+            gl::BindFramebufferEXT(gl::FRAMEBUFFER_EXT, old_fb);
+            for _ in 0..16 {
+                if gl::GetError() == 0 {
+                    break;
+                }
+            }
+            if game_err != 0 {
+                let mut pending = GL_ERR_PENDING.lock().unwrap();
+                if *pending == 0 {
+                    *pending = game_err;
+                }
+            }
+        }
+        self.movie_tex = tex;
+        if std::mem::take(&mut self.capture_next) {
+            self.captured = Some(self.read_back_buffer(ww, wh));
+        }
+        self.swap();
+        self.frames += 1;
+    }
+
     /// The pointer's place in pixels: `p` (window units), or where the mouse
     /// is now.
     fn pointer_at(&self, p: (f32, f32)) -> (f32, f32) {
@@ -843,6 +948,9 @@ impl Gfx {
     /// Shows the bound renderbuffer in the window (presentRenderbuffer:).
     /// Draws it as a rotated, scaled quad and puts the game's GL state back.
     pub unsafe fn present(&mut self) {
+        if self.movie_on {
+            return;
+        }
         let started = std::time::Instant::now();
         let (ww, wh) = self.window.drawable_size();
         let rotation = self.rotation;

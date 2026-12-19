@@ -108,7 +108,7 @@ impl Audio {
 }
 
 /// MP3 (or another symphonia format) to interleaved i16: (samples, rate, channels).
-fn decode(data: Vec<u8>) -> Result<(Vec<i16>, u32, u32), String> {
+pub fn decode(data: Vec<u8>) -> Result<(Vec<i16>, u32, u32), String> {
     let mss = MediaSourceStream::new(Box::new(std::io::Cursor::new(data)), Default::default());
     let mut probed = symphonia::default::get_probe()
         .probe(&Default::default(), mss, Default::default(), Default::default())
@@ -403,6 +403,16 @@ pub fn call(h: &mut Host, c: &mut Cpu, name: &str) -> bool {
     };
     c.r[0] = r0;
     true
+}
+
+/// A movie's sound (movie.rs), keyed by its player object; starts at once.
+pub fn play_movie_sound(h: &mut Host, obj: u32, (pcm, rate, channels): crate::movie::Sound) {
+    h.audio.players.push(Player { obj, pcm, rate, channels, pos: 0.0, playing: true, volume: 1.0, loops: 0, delegate: 0 });
+}
+
+/// Drops a movie's sound (it ended or was skipped).
+pub fn stop_movie_sound(h: &mut Host, obj: u32) {
+    h.audio.players.retain(|p| p.obj != obj);
 }
 
 fn player<'a>(h: &'a mut Host, o: u32) -> Option<&'a mut Player> {

@@ -752,3 +752,22 @@ its own flags-changed event, so a test must send that too, not only Return with 
 
 **Not checked:** going into full screen with Option+Return and out with the green button, or the reverse (each alone works in a visible window), the Deck's controls and trackpad by hand,
 Gaming Mode. The Deck's F1 picture names the right trackpad since 2026-12-18 (mock `build/review-2026-12-14/mocks-deck-trackpad`).
+
+## 2026-12-18: the intro movie
+
+`intro.mp4` (480 x 270, 30 pictures a second, 17 s) is the game's only movie. It plays when a new game starts, after the
+difficulty is picked and before the story pages.
+
+- **Decoder (`mpeg4.rs`)**: the video is MPEG-4 Part 2 (not H.264), and uses only its simple tools, so the port has
+  its own small decoder and MP4 reader: no codec of the system, the same on Windows, macOS and Linux. Checked
+  against FFmpeg (`-idct simple`) over all 510 pictures: the worst plane is 55.3 dB, no value more than 3 off; about
+  1.4 ms a picture on the PC. The test is `like_ffmpeg` (ignored: it needs the game's file and FFmpeg's output).
+- **Sound**: AAC, by symphonia (features `aac`, `isomp4`); within 1 of FFmpeg's samples.
+- **Playing (`movie.rs`, `uikit.rs`)**: the run loop shows each picture when it is due, over the whole window with the
+  movie's own shape. The game's frames are neither shown nor counted meanwhile. The end or a skip posts
+  `MPMoviePlayerPlaybackDidFinishNotification`.
+- **Skipping**: E, Enter, Space, Esc, Backspace, any controller button or a left click. The press doesn't reach the
+  game, but releases do.
+- **The file's name** comes through `-[NSURL initFileURLWithPath:]`, which the port didn't have (nothing read it while
+  movies were skipped).
+- The movie's pictures count as presented frames: `--no-movies` keeps scripted frame numbers as they were.

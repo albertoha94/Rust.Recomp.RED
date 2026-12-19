@@ -32,7 +32,7 @@ it yet, please report what you find.
 | Sharper picture: renders several times the game's 480 x 320, picked from your screen (1080p: 4x, M1 MacBook Air: 6x); `--scale=1..8` | ✅ Tested (about 60 frames a second on an M1 MacBook Air and a Steam Deck) |
 | **AI-upscaled menus, text and HUD:** made 4x larger on your own PC with Real-ESRGAN (bundled), one image at a time in the background while you play; each shows from the next start on | ✅ Tested |
 | Without a Vulkan graphics card, the port enlarges those images itself | ⚠️ Not tested |
-| The game's movies | ❌ Skipped for now. Cutscenes drawn by the game itself play |
+| The intro movie (the game's only movie), with sound, on every system; a key, button or click skips it | ✅ Tested. ⚠️ Its sound hasn't been checked by ear |
 
 ### Playing with mouse and keyboard, or a controller
 
@@ -124,6 +124,7 @@ on. They can also be given after the AppImage, e.g. `./Rust.Recomp.RED-...AppIma
 | `--scale=N` | render scale 1-8 (default: from your screen; 1 = the original look) |
 | `--upscale=off` | no built-in enlargement of the 2D images (AI-upscaled files are still used) |
 | `--mute` | no sound |
+| `--no-movies` | skip the intro movie |
 | `--home=DIR` | save folder (default `build\home` in the folder you start it from) |
 | `--controller=N` | only controller N drives the game (0 = all) |
 

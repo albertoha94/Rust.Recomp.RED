@@ -74,6 +74,11 @@ pub fn frame(frame: u64, present_ms: f32, gameplay: bool) {
     }
 }
 
+/// The time until the next frame isn't the game's (a movie was on screen).
+pub fn pause() {
+    STATE.lock().unwrap().last = None;
+}
+
 /// Average, and the "x% low": the average of the slowest x% of frames
 /// (ms). None with no frames.
 pub fn summary(times: &[f32]) -> Option<(f32, f32, f32)> {

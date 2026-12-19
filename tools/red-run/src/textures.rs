@@ -141,7 +141,6 @@ pub unsafe fn on_upload(g: &mut dyn GLES, target: u32, level: i32, fmt: u32, typ
     let tex = tex as u32;
     // New contents for a texture that held an enlarged image (any format, 3D
     // ones too): it is the game's again, with filtering that needs no mipmaps.
-    let _ = FONT_TEX.compare_exchange(tex, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
     let _ = ICON_TEX.compare_exchange(tex, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
     let _ = SMALL_FONT_TEX.compare_exchange(tex, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
     for t in &PAD_TEX {
@@ -216,9 +215,6 @@ pub unsafe fn on_upload(g: &mut dyn GLES, target: u32, level: i32, fmt: u32, typ
             ANY_READY.store(true, std::sync::atomic::Ordering::Release);
         });
     }
-    if key == MENU_FONT {
-        FONT_TEX.store(tex, std::sync::atomic::Ordering::Relaxed);
-    }
     if key == SMALL_FONT {
         SMALL_FONT_TEX.store(tex, std::sync::atomic::Ordering::Relaxed);
     }
@@ -233,17 +229,6 @@ pub unsafe fn on_upload(g: &mut dyn GLES, target: u32, level: i32, fmt: u32, typ
             PAD_TEX[i].store(tex, std::sync::atomic::Ordering::Relaxed);
         }
     }
-}
-
-/// The game's menu font sheet (font.rs draws the port's text from it).
-/// (RE4: not identified yet.)
-const MENU_FONT: u64 = 0;
-/// Its GL texture name (0: not uploaded, or deleted).
-static FONT_TEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-/// The GL texture of the game's menu font, if uploaded.
-pub fn font_tex() -> Option<u32> {
-    Some(FONT_TEX.load(std::sync::atomic::Ordering::Relaxed)).filter(|&t| t != 0)
 }
 
 /// RE:D's HUD icon sheet (512 x 256, 8 x 4 cells of 64 x 64: the HUD's
@@ -314,7 +299,6 @@ pub unsafe fn upload_font(g: &mut dyn GLES, w: u32, h: u32, px: &[u8]) {
 /// which needs mipmaps those textures don't have (they would draw white).
 pub fn on_delete(names: &[u32]) {
     for &n in names {
-        let _ = FONT_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = ICON_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = GLOW_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = SMALL_FONT_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);

@@ -211,7 +211,8 @@ pub enum Pad {
     Face(&'static str),
     /// View (Create, Minus).
     View,
-    /// Menu (Options, Plus).
+    /// Menu (Options, Plus): no screen names it yet.
+    #[allow(dead_code)]
     Menu,
     /// LB and RB (L1 R1, L R), two pills.
     Bumpers,

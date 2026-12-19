@@ -330,6 +330,7 @@ pub fn frame(h: &Host, now: f64, frame: u64, scheme: Scheme) -> (Vec<Ui>, Option
 // ---------------------------------------------------------------- radio
 
 pub const SKIP: usize = 0;
+#[cfg(test)]
 pub const NEXT: usize = 1;
 /// The radio's buttons: cell of the sheet, the game's place, the port's.
 const RADIO: [((i32, i32), (f32, f32), (f32, f32)); 2] = [((6, 0), (23.0, 297.0), (23.0, 250.0)), ((4, 3), (457.0, 297.0), (457.0, 250.0))];

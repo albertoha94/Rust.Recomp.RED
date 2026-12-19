@@ -27,7 +27,6 @@ mod audio;
 mod audioqueue;
 mod cg;
 mod esrgan;
-mod font;
 mod frametime;
 mod fs;
 mod game;
@@ -41,6 +40,8 @@ mod import;
 mod input;
 mod mcts;
 mod modal;
+mod movie;
+mod mpeg4;
 mod menus;
 mod textures;
 mod threads;
@@ -506,6 +507,9 @@ fn main() {
     let fps: u32 = args.iter().find_map(|a| a.strip_prefix("--fps=")?.parse().ok()).unwrap_or(20);
     let _ = FPS.set(fps.clamp(20, 60) / 20 * 20);
     args.retain(|a| !a.starts_with("--fps="));
+    // --no-movies: skip the intro movie at once (scripted runs; movie.rs).
+    let no_movies = args.iter().any(|a| a == "--no-movies");
+    args.retain(|a| a != "--no-movies");
     // --mute: sound runs but the output is silent (for test runs).
     let mute = args.iter().any(|a| a == "--mute");
     args.retain(|a| a != "--mute");
@@ -605,6 +609,7 @@ fn main() {
     };
     h.touch.script = taps;
     h.audio.mute = mute;
+    h.ui.no_movies = no_movies;
     h.ui.max_frames = frames;
     h.ui.screenshot = screenshot;
     h.ui.shots = shots;
