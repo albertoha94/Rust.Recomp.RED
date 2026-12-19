@@ -26,19 +26,26 @@ pub fn hooks() -> [u32; 1] {
     [SYNC]
 }
 
-/// The slider of a Settings row (screens.rs: the first three), if it is one.
+/// The slider of a Settings row (screens.rs: the first four), if it is one.
+/// The last is the port's own (mouse_speed.rs).
 pub fn of(row: &str) -> Option<usize> {
-    ["SFX Volume", "Music Volume", "Brightness"].iter().position(|n| *n == row)
+    ["SFX Volume", "Music Volume", "Brightness", crate::mouse_speed::NAME].iter().position(|n| *n == row)
 }
 
 /// Whether slider `i` can go a level down (-1) or up (1).
 pub fn can_move(i: usize, by: i32) -> bool {
+    if i == END.len() {
+        return crate::mouse_speed::can_move(by);
+    }
     END[i].load(Relaxed) != if by < 0 { 1 } else { 2 }
 }
 
 /// Moves slider `i` a level down (-1) or up (1), on the page's next step.
 pub fn move_by(i: usize, by: i32) {
-    MOVE[i].store(by, Relaxed);
+    match MOVE.get(i) {
+        Some(m) => m.store(by, Relaxed),
+        None => crate::mouse_speed::move_by(by),
+    }
 }
 
 /// The next number, inside the slider's range.
@@ -80,7 +87,7 @@ mod tests {
     fn the_rows_are_the_pages() {
         for s in [&crate::screens::SETTINGS, &crate::screens::PHONE_SETTINGS] {
             let found: Vec<_> = s.buttons.iter().map(|b| super::of(b.name)).collect();
-            assert_eq!(found, [Some(0), Some(1), Some(2), None, None, None]);
+            assert_eq!(found, [Some(0), Some(1), Some(2), Some(3), None, None, None]);
             assert!(s.adjust);
         }
     }

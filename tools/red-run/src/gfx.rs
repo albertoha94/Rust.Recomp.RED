@@ -143,6 +143,8 @@ pub enum Ui {
     /// Text in the game's menu font, at its size (gamefont.rs): left end and
     /// the line's middle, RGBA. A `Label` if the font isn't uploaded.
     Game((f32, f32), String, [f32; 4]),
+    /// The knob of the game's Settings sliders; true: the phone's.
+    Knob([f32; 4], bool),
 }
 
 impl Ui {
@@ -166,6 +168,7 @@ impl Ui {
             Ui::Ring(c, r0, r1, c0, c1) => Ui::Ring(c, r0, r1, f(c0), f(c1)),
             Ui::Across(r, a, b) => Ui::Across(r, f(a), f(b)),
             Ui::Game(o, t, c) => Ui::Game(o, t, f(c)),
+            Ui::Knob(r, p) => Ui::Knob(r, p),
         }
     }
 
@@ -189,6 +192,7 @@ impl Ui {
             Ui::Across(q, a, b) => Ui::Across(r(q), a, b),
             // (The font has one size.)
             Ui::Game(o, t, c) => Ui::Game(p(o), t, c),
+            Ui::Knob(q, t) => Ui::Knob(r(q), t),
         }
     }
 }
@@ -520,6 +524,28 @@ unsafe fn draw_ui(items: &[Ui]) {
                         let (vx, vy) = ndc(px, py);
                         gl::Vertex2f(vx, vy);
                     }
+                }
+                gl::End();
+                gl::Disable(gl::BLEND);
+                gl::Disable(gl::TEXTURE_2D);
+            }
+            Ui::Knob([x, y, w, h], phone) => {
+                let Some(tex) = crate::textures::knob_tex(*phone) else {
+                    draw_ui(&[Ui::Rect([*x, *y, *w, *h], [0.6, 0.65, 0.65, 1.0])]);
+                    continue;
+                };
+                gl::Enable(gl::TEXTURE_2D);
+                gl::BindTexture(gl::TEXTURE_2D, tex);
+                gl::TexEnvi(gl::TEXTURE_ENV, gl::TEXTURE_ENV_MODE, gl::MODULATE as _);
+                gl::Enable(gl::BLEND);
+                gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+                // As the game tints it.
+                gl::Color4f(0.8, 0.8, 0.8, 1.0);
+                gl::Begin(gl::QUADS);
+                for (px, py, u, v) in [(*x, *y, 0.0, 0.0), (x + w, *y, 1.0, 0.0), (x + w, y + h, 1.0, 1.0), (*x, y + h, 0.0, 1.0)] {
+                    gl::TexCoord2f(u, v);
+                    let (vx, vy) = ndc(px, py);
+                    gl::Vertex2f(vx, vy);
                 }
                 gl::End();
                 gl::Disable(gl::BLEND);
@@ -1078,6 +1104,8 @@ impl Gfx {
         // The achievements' row in Extras or their page; the popup for a new
         // one, over the rest. It waits while something else has its place.
         under.extend(crate::achievements_ui::frame(self.frames));
+        // Settings: the port's row, Mouse Speed.
+        under.extend(crate::mouse_speed::frame(self.frames));
         if crate::achievements_ui::page_drawn(self.frames) {
             // Extras' box, until input.rs has seen the page.
             focus = None;

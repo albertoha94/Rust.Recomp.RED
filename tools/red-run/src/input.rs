@@ -260,6 +260,8 @@ struct State {
     list_press: Option<ListPress>,
     /// The achievements page's scroll bar is held: how far from its top.
     bar_grip: Option<f32>,
+    /// Settings' Mouse Speed is dragged.
+    speed_drag: bool,
     /// How far the save list was scrolled on the last pass.
     list_scroll: i32,
     /// Items: where a press on the selected row went down (window units).
@@ -1919,6 +1921,9 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         crate::phone::move_selection(-s.wheel.signum());
     }
     s.wheel = 0;
+    if let (true, Some(at)) = (s.speed_drag && scr.is_some_and(|x| x.adjust), s.mouse_at) {
+        crate::mouse_speed::drag_to(at.0);
+    }
     let cur = s.focus.and_then(|n| list.iter().find(|b| b.name == n)).copied();
     let pages = scr.and_then(|x| x.pages);
     // E is Select except where it turns pages (the phone, the save lists).
@@ -1939,6 +1944,8 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
                     }
                 }
                 _ if b.name == crate::achievements_ui::NAME => open_achievements(),
+                // A slider of the port's: Left / Right only, as the game's.
+                _ if b.name == crate::mouse_speed::NAME => {}
                 // The phone's lists: chosen in the game itself (phone.rs).
                 Some(row) => crate::phone::choose(row),
                 None => queue_press(s, frame, &b),
@@ -2467,6 +2474,7 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                     s.mouse_fire = false;
                     s.arrow = None;
                     s.bar_grip = None;
+                    s.speed_drag = false;
                     if let (Some(d), Some(a)) = (s.row_press.take(), at) {
                         if (d.0 - a.0).abs() < 6.0 && (d.1 - a.1).abs() < 6.0 && gamestate::screen(frame).is_some_and(crate::phone::is_list_screen) {
                             log_input(|| format!("menu: click the selected item, frame {frame}"));
@@ -2521,6 +2529,10 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                         log_input(|| format!("menu: click {}, frame {frame}", b.name));
                         queue_press(s, frame, &b);
                     }
+                } else if let Some(track) = at.filter(|_| p == 0 && (is(&crate::screens::SETTINGS) || is(&crate::screens::PHONE_SETTINGS))).and_then(crate::mouse_speed::at) {
+                    // The port's slider: the knob goes to the press and
+                    // follows the mouse until it is let go.
+                    s.speed_drag = track;
                 } else if let Some(b) = screen.filter(|_| p == 0 && (is(&crate::screens::SETTINGS) || is(&crate::screens::PHONE_SETTINGS))).and_then(|t| {
                     let a = at.filter(|a| a.0 < 300.0)?;
                     t.buttons.iter().find(|b| b.press.is_some_and(|q| q.0 > 300.0) && inside(b.rect, a))

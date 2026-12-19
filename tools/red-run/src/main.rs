@@ -64,6 +64,7 @@ mod qte;
 mod quickturn;
 mod results;
 mod round;
+mod mouse_speed;
 mod shop;
 mod keypad;
 mod launcher;
@@ -619,6 +620,7 @@ fn main() {
     h.ui.shots = shots;
     h.objc.ipa = build.join(images[0]["path"].as_str().unwrap());
     let ipa = h.objc.ipa.clone();
+    mouse_speed::load(&home);
     if let Err(e) = h.fs.mount(&ipa, home.clone()) {
         println!("files: {e}");
     } else {
@@ -986,7 +988,7 @@ fn trace_setup() {
     let list = std::env::var("RED_TRACE_FN").unwrap_or_default();
     let traced: std::collections::HashSet<u32> =
         list.split(',').filter_map(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).collect();
-    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()) {
+    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()).chain(mouse_speed::hooks().iter()) {
         add_hook(a);
     }
     *TRACED.write().unwrap() = Some(traced);
@@ -1069,6 +1071,7 @@ pub(crate) unsafe extern "C" fn rc_trace(c: *mut Cpu, addr: u32) -> i32 {
     keypad::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     notes::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     sliders::on_enter(host(), &mut *c, addr);
+    mouse_speed::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     achievements::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     gamestate::on_enter(addr, (*c).r[0], host().gfx.as_ref().map_or(0, |g| g.frames));
     if !TRACED.read().unwrap().as_ref().is_some_and(|t| t.contains(&addr)) {

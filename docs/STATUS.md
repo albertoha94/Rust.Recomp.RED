@@ -244,8 +244,8 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
    with one (the game's order). The Load Game screen's and High Scores' own rows are read from the rows themselves
    (`menus.rs`, 2026-12-15). Still open: Language starting on the current
    language.
-10. **Mouse aim and the game's options**: the mouse writes the angles directly, so the game's Invert setting and
-    aim speed don't apply to it (they do to keys and stick). The pitch's lower limit (+512) is assumed to mirror
+10. **Mouse aim and the game's options**: done 2026-12-19 (`mouse_speed.rs`): the mouse follows Invert Y-Axis and has its own
+    Mouse Speed row in Settings. The pitch's lower limit (+512) is assumed to mirror
     the measured upper one (-512).
 11. The F1 picture is drawn over the running game (by decision, no pause); the game's keys still work under it,
     except interact (E / pad A, the grab's Struggle included), ignored while it is up (2026-12-14, the user: E at

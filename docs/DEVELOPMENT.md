@@ -181,7 +181,7 @@ there; letting go of the aim sets 0. Both objects start with 0x11fd6c (one class
 and stays (yaw +512 turned Leon 45 degrees; pitch -200 raised the gun). `aim.rs` adds 2 units per landscape point
 of mouse motion, keeps the fraction, clamps the pitch, and falls back to the old speed tilt if the class word
 doesn't match. Checked: 200 px slow (100 frames) and 200 px fast (10 frames) both turned exactly 200 units;
-150 px up raised 150. The game's Invert / aim speed options don't apply to the mouse (not found).
+150 px up raised 150. The game's Invert and the port's Mouse Speed apply since 2026-12-19.
 
 ### Controls art for five devices
 
@@ -849,3 +849,20 @@ the page on the Deck too. **Not checked:** earning one by playing a whole chapte
   5 star run doesn't give the 3 star one (the game's own rule).
 - **Results took a press too early**: `results.rs` kept one made in the 2 s before its buttons come, so Space, E or A still pressed
   from the fight started a new run before the results could be read. Lost now, as in the game.
+
+## 2026-12-19: the mouse's Invert and speed, a row in Settings
+
+Layout A of the mock (`build/review-2026-12-14/mocks-mouse-aim`). `mouse_speed.rs`; the aim itself in `aim.rs`.
+
+- **Page**: 0xd1b28(O, msg) for the title (vtable 0x1270c0) and the phone (0x12e10c). O+0x34 is the first slider's binding,
+  +4 of it its row, whose parent (+0x3c) has the six rows. An element's y is the half word +0x26, its height +0x3a. Rows
+  were 37 high at the title and 40 in the phone; now 32 and 34, with the port's between Brightness and Invert Y-Axis.
+- **Invert Y-Axis** is the byte S+0x214 (Mirror Controls +0x215), S = `*(0x238d18)`. The game turns keys and stick itself; the
+  port turns the mouse and the Deck's trackpad.
+- **Mouse Speed**: 0 to 10, a fifth faster each, 5 = as before (0.40 to 2.49 times). Kept in `port-settings.txt` in the home
+  folder, not in the game's save. **Restore to Default** (0x8e85c with r0 = 1, from both pages) puts it at 5.
+- The knobs are the game's textures `ddaa440a70724b20` (title) and `27481eccfbb75fb5` (phone), drawn from its own upload.
+
+**Checked** hidden, scripted, on Windows, the Mac and the Deck: both pages by keys, pad buttons and clicks; the aim's angles at
+0, 5 and 8 and with Invert, which way the stick goes too; Restore; a restart. On Windows also a drag and the five
+languages (the new row stays in English, as Achievements does). **Not checked:** the Deck's trackpad by hand (it shares the mouse's code).

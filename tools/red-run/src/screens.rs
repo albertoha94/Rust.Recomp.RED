@@ -8,6 +8,8 @@
 //! gamestate.rs `screen` (a game function that runs every step of that
 //! screen only).
 
+use crate::mouse_speed::{self, Layout};
+
 /// One button of a screen.
 #[derive(Clone, Copy, Debug)]
 pub struct Btn {
@@ -41,9 +43,10 @@ const fn row(name: &'static str, x: f32, w: f32, y0: f32, y1: f32) -> Btn {
     Btn { name, rect: [x, y0 + 1.0, w, y1 - y0 - 2.0], press: None, when: None }
 }
 
-/// A Settings slider row: pressed on its label (left), not on the slider.
-const fn slider_row(name: &'static str, y0: f32, y1: f32) -> Btn {
-    Btn { name, rect: [56.0, y0 + 1.0, 368.0, y1 - y0 - 2.0], press: Some((120.0, (y0 + y1) / 2.0)), when: None }
+/// Row `i` of Settings, pressed at `press` (the sliders on their label).
+const fn settings_row(l: &Layout, i: i32, name: &'static str, press: f32) -> Btn {
+    let (x, w) = if l.is_phone() { (50.0, 380.0) } else { (56.0, 368.0) };
+    Btn { name, rect: l.boxed(i, x, w), press: Some((press, l.middle(i))), when: None }
 }
 
 /// What a screen is for, for the keys and the actions bar.
@@ -374,22 +377,24 @@ pub static PHONE_OPTIONS: Screen = Screen {
     adjust: false,
 };
 
-/// Options > Settings (mock 1): three sliders, two switches, Restore. The
+/// Options > Settings (mock 1): three sliders and the port's Mouse Speed
+/// (mouse_speed.rs, which moves the rows), two switches, Restore. The
 /// sliders are dragged with the mouse; keys and pads select the rows, and
 /// Left / Right move the selected slider a level (sliders.rs).
 pub static SETTINGS: Screen = Screen {
     name: "settings",
     kind: Kind::Menu,
     buttons: &[
-        slider_row("SFX Volume", 97.0, 133.0),
-        slider_row("Music Volume", 133.0, 170.0),
-        slider_row("Brightness", 170.0, 207.0),
+        settings_row(&mouse_speed::TITLE, 0, "SFX Volume", 120.0),
+        settings_row(&mouse_speed::TITLE, 1, "Music Volume", 120.0),
+        settings_row(&mouse_speed::TITLE, 2, "Brightness", 120.0),
+        settings_row(&mouse_speed::TITLE, 3, crate::mouse_speed::NAME, 120.0),
         // The game takes a touch on the value only (x from about 270): so do
         // the keys, and a click on the name is moved there (input.rs,
         // 2026-12-15; before, Enter / A on these two did nothing).
-        Btn { name: "Invert Y-Axis", rect: [56.0, 208.0, 368.0, 35.0], press: Some((360.0, 225.5)), when: None },
-        Btn { name: "Mirror Controls", rect: [56.0, 245.0, 368.0, 35.0], press: Some((360.0, 262.5)), when: None },
-        row("Restore to Default", 56.0, 368.0, 281.0, 318.0),
+        settings_row(&mouse_speed::TITLE, 4, "Invert Y-Axis", 360.0),
+        settings_row(&mouse_speed::TITLE, 5, "Mirror Controls", 360.0),
+        settings_row(&mouse_speed::TITLE, 6, "Restore to Default", 240.0),
     ],
     back: Some(b("back", 24.0, 295.0, 40.0, 40.0)),
     next: None,
@@ -397,19 +402,20 @@ pub static SETTINGS: Screen = Screen {
     adjust: true,
 };
 
-/// Settings opened from the phone's options: the same rows, 40 high and a
-/// little wider, under the phone's header (measured 2026-12-14).
+/// Settings opened from the phone's options: the same rows, a little higher and
+/// wider, under the phone's header (measured 2026-12-14).
 pub static PHONE_SETTINGS: Screen = Screen {
     name: "phone: settings",
     kind: Kind::Menu,
     buttons: &[
-        Btn { name: "SFX Volume", rect: [50.0, 69.0, 380.0, 38.0], press: Some((120.0, 88.0)), when: None },
-        Btn { name: "Music Volume", rect: [50.0, 109.0, 380.0, 38.0], press: Some((120.0, 128.0)), when: None },
-        Btn { name: "Brightness", rect: [50.0, 149.0, 380.0, 38.0], press: Some((120.0, 168.0)), when: None },
+        settings_row(&mouse_speed::PHONE, 0, "SFX Volume", 120.0),
+        settings_row(&mouse_speed::PHONE, 1, "Music Volume", 120.0),
+        settings_row(&mouse_speed::PHONE, 2, "Brightness", 120.0),
+        settings_row(&mouse_speed::PHONE, 3, crate::mouse_speed::NAME, 120.0),
         // On the value, as at the title.
-        Btn { name: "Invert Y-Axis", rect: [50.0, 189.0, 380.0, 38.0], press: Some((360.0, 208.0)), when: None },
-        Btn { name: "Mirror Controls", rect: [50.0, 229.0, 380.0, 38.0], press: Some((360.0, 248.0)), when: None },
-        b("Restore to Default", 240.0, 288.0, 380.0, 38.0),
+        settings_row(&mouse_speed::PHONE, 4, "Invert Y-Axis", 360.0),
+        settings_row(&mouse_speed::PHONE, 5, "Mirror Controls", 360.0),
+        settings_row(&mouse_speed::PHONE, 6, "Restore to Default", 240.0),
     ],
     back: Some(PHONE_CLOSE),
     next: None,

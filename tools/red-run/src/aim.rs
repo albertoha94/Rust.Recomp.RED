@@ -54,6 +54,9 @@ pub struct MouseAim {
 impl MouseAim {
     /// The mouse moved by (dx, dy) landscape points.
     pub fn add(&mut self, dx: f32, dy: f32, now: f64) {
+        // Settings > Mouse Speed.
+        let k = crate::mouse_speed::factor();
+        let (dx, dy) = (dx * k, dy * k);
         self.owed = (self.owed.0 + dx * UNITS_PER_POINT, self.owed.1 + dy * UNITS_PER_POINT * PITCH_GAIN);
         let keep = (-((now - self.t) as f32).max(0.0) / TAU).exp();
         self.t = now;
@@ -93,7 +96,10 @@ impl MouseAim {
         }
         if whole.1 != 0.0 {
             let p = h.rd32(po + PITCH) as i32;
-            h.wr32(po + PITCH, (p + whole.1 as i32).clamp(-PITCH_LIMIT, PITCH_LIMIT) as u32);
+            // Settings > Invert Y-Axis, as the game does for keys and stick
+            // (the fallback tilt goes through the game, so it does it there).
+            let by = if crate::mouse_speed::inverted(h) { -whole.1 } else { whole.1 };
+            h.wr32(po + PITCH, (p + by as i32).clamp(-PITCH_LIMIT, PITCH_LIMIT) as u32);
         }
         if whole != (0.0, 0.0) {
             crate::player::aim_moved(h);

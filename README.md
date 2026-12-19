@@ -40,6 +40,7 @@ it yet, please report what you find.
 |---|---|
 | Third person shooter controls: the mouse is captured in gameplay; hold the right button to aim, left click fires | ✅ Tested |
 | Mouse aim: the aim goes as far as the mouse moved, slow or fast, with the gun and the knife | ✅ Tested |
+| **Mouse Speed** in Settings, at the title and in the phone; the mouse also follows the game's Invert Y-Axis | ✅ Tested |
 | Turn around, and while aiming dodge and step, on Shift + W A S D or the D-pad | ✅ Tested |
 | Timed circles in cutscenes: W A S D, arrows, D-pad, left stick or a click; the key shows on the circle | ✅ Tested in two of the five levels that have them |
 | Actions (open, climb, jump, take, struggle) on one key, shown on screen when the game offers them | ✅ Tested |
