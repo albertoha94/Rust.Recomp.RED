@@ -54,17 +54,64 @@ for lib in libgcc_s.1.dylib libstdc++.6.0.9.dylib; do
     fi
 done
 
-# SDL2 is built with CMake: .cargo/config.toml names the Visual Studio generator
+# SDL3 is built with CMake: .cargo/config.toml names the Visual Studio generator
 # for Windows, and a variable set here wins over it.
 export CMAKE_GENERATOR="Unix Makefiles"
 
+# macOS: libusb for Xbox One / Series controllers over USB and Switch 2
+# controllers, built from source (see the script). Linux: the system's libusb
+# (libusb-1.0-0-dev), if installed, is found without these paths.
+MAC=
+if [ "$(uname -s)" = Darwin ]; then
+    MAC=1
+    sh tools/build-libusb-mac.sh
+    export CMAKE_INCLUDE_PATH="$(pwd)/build/libusb-mac/include"
+    export CMAKE_LIBRARY_PATH="$(pwd)/build/libusb-mac/lib"
+fi
+
+# red-run's build. macOS: against SDL with the fixes in tools/sdl3-patches (a
+# patched copy of the sdl3-src crate, see tools/sdl3-src-mac.sh). Cargo writes
+# the patched source into Cargo.lock: the committed Cargo.lock is put back after.
+build_run() {
+    if [ -z "$MAC" ]; then
+        cargo build --release -p red-run
+        return
+    fi
+    cp Cargo.lock build/Cargo.lock.saved
+    if cargo build --release -p red-run --config "patch.crates-io.sdl3-src.path=\"$(pwd)/build/sdl3-src-mac\""; then
+        ok=1
+    else
+        ok=
+    fi
+    cp build/Cargo.lock.saved Cargo.lock
+    [ -n "$ok" ]
+}
+if [ -n "$MAC" ]; then
+    if sh tools/sdl3-src-mac.sh | grep "Patched SDL"; then
+        cargo clean --release -p sdl3-sys
+    fi
+fi
+
 cargo build --release -p red-analyze
-A=target/release/red-analyze
+A=${CARGO_TARGET_DIR:-target}/release/red-analyze
 "$A" functions "$IPA" build
 "$A" functions "$DYLIBS/libgcc_s.1.dylib" build/lib/libgcc --base=0x700000
 "$A" functions "$DYLIBS/libstdc++.6.0.9.dylib" build/lib/libstdc++ --base=0x800000
 "$A" recompile "$IPA" build all --lib=build/lib/libgcc --lib=build/lib/libstdc++
 # The game and its libraries are about 20,000 C functions: this step takes several minutes.
-cargo build --release -p red-run
+build_run
+T=${CARGO_TARGET_DIR:-target}/release
+if [ -n "$MAC" ]; then
+    # SDL configured before libusb was there keeps building without it (its
+    # build script doesn't rerun when the paths change): rebuild SDL once.
+    if ! grep -q "libusb-1.0.dylib" "$T/red-run"; then
+        echo "Rebuilding SDL with libusb"
+        cargo clean --release -p sdl3-sys
+        build_run
+    fi
+    # SDL loads it from next to red-run; its licence (LGPL-2.1) goes with it.
+    cp build/libusb-mac/lib/libusb-1.0.0.dylib "$T/libusb-1.0.dylib"
+    cp build/libusb-mac/COPYING "$T/COPYING.libusb"
+fi
 echo
-echo "Built target/release/red-run. Run it with: target/release/red-run build"
+echo "Built $T/red-run. Run it with: $T/red-run build"

@@ -72,8 +72,7 @@ use crate::screens::{Btn, Kind, Screen};
 use crate::touch;
 use crate::window::Input;
 use crate::{Cpu, Host};
-use sdl2::controller::{Axis, Button};
-use sdl2::keyboard::Scancode as K;
+use crate::window::{Axis, Button, Scancode as K};
 use std::collections::HashSet;
 use std::sync::Mutex;
 
@@ -342,6 +341,9 @@ enum Scripted {
     Key(K, bool),
     Pad(Button, bool),
     Axis(Axis, i16),
+    /// The virtual controller's button / axis (RED_PLUG_PAD).
+    VPad(i32, bool),
+    VAxis(i32, i16),
     RightMouse(bool),
     MouseMove(f32, f32),
     Wheel(i32),
@@ -424,6 +426,12 @@ fn parse_key(v: &mut Vec<(u64, Scripted)>, f1: u64, f2: u64, name: &str) {
             Some((Ok(x), Ok(y))) => v.extend((f1..f2).map(|f| (f, Scripted::Swipe(x, y)))),
             _ => println!("--key: bad trackpad move {d:?}"),
         }
+    } else if let Some(n) = name.strip_prefix("VPad:").and_then(|n| n.parse().ok()) {
+        v.push((f1, Scripted::VPad(n, true)));
+        v.push((f2, Scripted::VPad(n, false)));
+    } else if let Some((Ok(n), Ok(val))) = name.strip_prefix("VAxis:").and_then(|a| a.split_once('=')).map(|(n, v)| (n.parse(), v.parse::<f32>())) {
+        v.push((f1, Scripted::VAxis(n, (val.clamp(-1.0, 1.0) * 32767.0) as i16)));
+        v.push((f2, Scripted::VAxis(n, 0)));
     } else if let Some(b) = name.strip_prefix("Pad:") {
         match Button::from_string(b) {
             Some(b) => {
@@ -466,6 +474,15 @@ pub fn due_script(h: &Host, frame: u64) -> Vec<Input> {
             Scripted::Key(k, down) => Input::Key(k, down, false),
             Scripted::Pad(b, down) => Input::Pad(b, down),
             Scripted::Axis(a, v) => Input::Axis(a, v),
+            // These come back through SDL.
+            Scripted::VPad(n, down) => {
+                crate::window::test_pad::button(n, down);
+                continue;
+            }
+            Scripted::VAxis(n, v) => {
+                crate::window::test_pad::axis(n, v);
+                continue;
+            }
             Scripted::RightMouse(d) => Input::RightMouse(d),
             Scripted::MouseMove(x, y) => Input::MouseDelta(x, y),
             Scripted::Swipe(x, y) => Input::Swipe(x, y),
@@ -1238,16 +1255,16 @@ fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
 /// numpad's) and # (Shift+3).
 fn typed(s: &mut State) -> Vec<usize> {
     const DIGITS: [(K, K, &str, u8); 10] = [
-        (K::Num0, K::Kp0, "type 0", b'0'),
-        (K::Num1, K::Kp1, "type 1", b'1'),
-        (K::Num2, K::Kp2, "type 2", b'2'),
-        (K::Num3, K::Kp3, "type 3", b'3'),
-        (K::Num4, K::Kp4, "type 4", b'4'),
-        (K::Num5, K::Kp5, "type 5", b'5'),
-        (K::Num6, K::Kp6, "type 6", b'6'),
-        (K::Num7, K::Kp7, "type 7", b'7'),
-        (K::Num8, K::Kp8, "type 8", b'8'),
-        (K::Num9, K::Kp9, "type 9", b'9'),
+        (K::_0, K::Kp0, "type 0", b'0'),
+        (K::_1, K::Kp1, "type 1", b'1'),
+        (K::_2, K::Kp2, "type 2", b'2'),
+        (K::_3, K::Kp3, "type 3", b'3'),
+        (K::_4, K::Kp4, "type 4", b'4'),
+        (K::_5, K::Kp5, "type 5", b'5'),
+        (K::_6, K::Kp6, "type 6", b'6'),
+        (K::_7, K::Kp7, "type 7", b'7'),
+        (K::_8, K::Kp8, "type 8", b'8'),
+        (K::_9, K::Kp9, "type 9", b'9'),
     ];
     let shift = s.keys.contains(&K::LShift) || s.keys.contains(&K::RShift);
     let mut out = Vec::new();
@@ -1532,9 +1549,9 @@ fn on_selected_item(x: &Screen, at: (f32, f32)) -> bool {
 /// The floor the keys ask for on the Map: + / = (any keyboard language's,
 /// and the numpad's) or RT up, - or LT down.
 fn floor_keys(s: &State) -> (bool, bool) {
-    use sdl2::keyboard::Keycode as C;
+    use sdl3::keyboard::{Keycode as C, Mod};
     let on = |codes: &[C], keys: &[K]| {
-        s.keys.iter().any(|k| !s.stale_keys.contains(k) && C::from_scancode(*k).map_or(keys.contains(k), |c| codes.contains(&c) || (!matches!(c, C::Plus | C::Equals | C::Minus) && keys.contains(k))))
+        s.keys.iter().any(|k| !s.stale_keys.contains(k) && C::from_scancode(*k, Mod::NOMOD, false).map_or(keys.contains(k), |c| codes.contains(&c) || (!matches!(c, C::Plus | C::Equals | C::Minus) && keys.contains(k))))
     };
     (on(&[C::Plus, C::Equals], &[K::Equals, K::KpPlus]) || s.rt_on(), on(&[C::Minus], &[K::Minus, K::KpMinus]) || s.lt_on())
 }

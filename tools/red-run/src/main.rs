@@ -413,7 +413,6 @@ pub(crate) fn report_last_call() {
 
 fn main() {
     watchdog::install_crash_report();
-    window::use_system_sdl();
     let mut args: Vec<String> = std::env::args().collect();
     let strict = args.iter().any(|a| a == "--strict");
     args.retain(|a| a != "--strict");
@@ -456,7 +455,7 @@ fn main() {
         let _ = gfx::RENDER_SCALE.set(n.clamp(1, 8));
     }
     args.retain(|a| !a.starts_with("--scale="));
-    let _ = window::NO_PADS.set(window::hidden() && controller.is_none() && !player_given);
+    let _ = window::NO_PADS.set(window::hidden() && controller.is_none() && !player_given && !window::test_pad::wanted());
     let _ = window::ONLY_PAD.set(match controller {
         Some(0) => None,
         Some(n) => Some(n as usize - 1),

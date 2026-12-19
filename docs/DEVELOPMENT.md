@@ -189,8 +189,8 @@ doesn't match. Checked: 200 px slow (100 frames) and 200 px fast (10 frames) bot
 copied; `gen_red.py svg DIR` writes the five pictures as SVG (byte-identical to the approved mock's
 `assets/ctl_*.svg`), `gen_red.py rs FILE` the Rust tables in `controls_art.rs` (polygons triangulated at build,
 with a test that every label stays inside 40..440). Device by USB ids (Sony 054c → PS5, Nintendo 057e →
-Switch, Valve 28de:1205 → Deck, else Xbox), `RED_DEVICE` forces one. SDL2 already gives Switch pads their
-printed letters (A = A), so no face-letter swap.
+Switch, Valve 28de:1205 → Deck, else Xbox), `RED_DEVICE` forces one. SDL3 names face buttons by place; `window::Button::of`
+gives the printed letter (a Switch's A is A), so no face-letter swap.
 
 ### Still open
 
@@ -726,25 +726,23 @@ found before in RE4 (its DEVELOPMENT.md, 2026-12-12 to 12-16):
   ship), drawn with `ttf-parser` + `ab_glyph_rasterizer`. It has Arial's widths, so every label keeps its place; whole-pixel
   advances and no kerning as GDI; the edges raised (`INK`) to GDI's weight. Windows still uses GDI and Arial.
 - **macOS**: the swap binds framebuffer 0 (`Gfx::swap`; else the window stays black while read-backs are fine); full screen is the
-  system's own (`toggle_fullscreen`; SDL 2 doesn't notice the green button, so the window itself is asked first); `modal.rs` keeps
+  system's own (`toggle_fullscreen`; SDL 3 also notices the green button); `modal.rs` keeps
   the game going while AppKit runs a loop of its own (the green button's menu, a resize), and a quit in that time ends the program
   there (it waited until the menu closed). The default render scale counts real
   pixels (Retina: 6 on a 2880 x 1800 screen).
 - **Linux**: SDL's full screen (KDE draws its panel over a borderless window).
 - **Steam Deck**: `on_deck` (Steam's virtual controller 28de:11ff shows as a Deck there); `steam_kbm.rs` drops the keys and clicks
   Steam's desktop layout makes from the same press; `trackpad.rs`: the right trackpad aims while L2 is held or the knife is out, 60
-  degrees for the whole pad. The built-in SDL has no driver for the Deck's controls, so on a Deck `window::use_system_sdl` points
-  SDL's own `SDL_DYNAMIC_API` at SteamOS's `/usr/lib/libSDL2-2.0.so.0` (SDL 3 underneath). A missing or wrong library: SDL
-  says so in the log and the built-in one is used. Newer controller buttons, on which the Rust wrapper panics, are filtered out.
-- The log's first lines name the SDL in use ("SDL 2.32.70 (x11)"). `RED_KBM_TRACE=1`: keys, clicks, touches with their source.
+  degrees for the whole pad. (Until 2026-12-19 the port used SteamOS's own SDL on a Deck, as
+  the built-in SDL 2 had no driver for its controls; SDL 3 has one.)
+- The log's first lines name the SDL in use ("SDL 3.4.22 (wayland)"). `RED_KBM_TRACE=1`: keys, clicks, touches with their source.
   `--key=F1-F2:Swipe:dx,dy`: a finger on the right trackpad, every frame, in parts of the pad.
 
 **Checked** (hidden, muted, new saves; 22 pictures, at 960 x 640 and at full screen size, Xbox and Deck controls, Windows beside the
 other two): title, quit question, options, settings, difficulty, story, play, F1 (keys, Xbox, Deck), aim, phone pages, mouse
 clicks. Same layout and look; about 60 frames a second on both. On the Deck its own controller opens with two trackpads.
 
-**Left out**: SDL 3 and libusb (wired Xbox-type controllers on macOS need them; Bluetooth ones don't), trackpad swipes as fine scrolling
-(SDL 2 gives whole notches), a crash report and code samples for `--watchdog` (Windows only; it still stops a stuck run).
+**Left out**: trackpad swipes as fine scrolling (only whole notches are used), a crash report and code samples for `--watchdog` (Windows only; it still stops a stuck run).
 
 On the Mac also once in a visible window: never black, in the window and in full screen (2880 x 1800); the green button both ways;
 frames go on under its menu. Option+Return and a quit during a held event pump: hidden window only. SDL 2 on macOS reads Option from
@@ -771,3 +769,27 @@ difficulty is picked and before the story pages.
 - **The file's name** comes through `-[NSURL initFileURLWithPath:]`, which the port didn't have (nothing read it while
   movies were skipped).
 - The movie's pictures count as presented frames: `--no-movies` keeps scripted frame numbers as they were.
+
+## 2026-12-19: SDL 3, and wired Xbox controllers on macOS
+
+Xbox One / Series controllers speak GIP over USB, not HID. macOS has no driver for that, so neither GameController nor
+SDL 2 sees them with a cable (Bluetooth ones work). SDL 3 has its own driver, which needs libusb. Taken from the RE4 port.
+
+- **SDL 3.4.22** (`sdl3` crate, built from source, linked in) replaces SDL 2 on every system. `window.rs` keeps its own
+  `Button` (by printed letter), `Axis` and `AudioOut`, so the rest of the port doesn't see SDL's types.
+- **macOS**: `tools/build-libusb-mac.sh` builds libusb 1.0.30 from its official source (checked by SHA-256) into
+  `build/libusb-mac`; `libusb-1.0.dylib` goes beside `red-run` (rpath `@executable_path`, `build.rs`).
+  `tools/sdl3-src-mac.sh` patches a copy of SDL's source (`tools/sdl3-patches`: ask the controller for its identity
+  first, else the sticks of some PowerA ones freeze). `build-unix.sh` and `package-unix.sh` do all of it, put
+  `Cargo.lock` back, and rebuild SDL if it was configured before libusb was there.
+- **Linux**: the system's libusb is used when installed. **Windows**: not needed, not included.
+- **Steam Deck**: SDL 3 reads its controls and both trackpads itself; SteamOS's SDL is no longer used.
+- **Tests without a controller**: `RED_PLUG_PAD=xbox` / `ps5` / `switch` / `deck` plugs a virtual one into SDL two seconds
+  after the start; `--key=F1-F2:VPad:N` / `VAxis:N=v` (or the control file) press its buttons (0 south, 1 east, 2 west, 3 north, ...).
+  `RED_PAD_TRACE=1` prints what a real one sends (2: raw joystick events too).
+
+**Checked** (hidden, muted): the full scripted run on Windows, an M1 MacBook Air and the Deck (22 pictures each, alike);
+the movie; every button of the virtual controllers (four kinds on Windows; Xbox and PS5 on the Mac; Xbox and Deck on the
+Deck); the Deck's own controller opens with two trackpads; on the Mac libusb loads from beside the game; a package was made
+on the Mac and on the Deck. **Not checked:** a real controller with a cable on the Mac, sound by ear, the green button in a visible window
+with SDL 3.

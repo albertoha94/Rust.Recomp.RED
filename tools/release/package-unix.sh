@@ -13,8 +13,8 @@
 #       "RE Degeneration.app" (ad-hoc signed) and "Read me first.txt".
 #     dist/Rust.Recomp.RED-v<version>-macos-arm64.zip
 #       for RecompLauncher: the same app with recomplauncher.json beside it.
-#   Linux x86_64 (Rust, CMake, a C compiler; for the Steam Deck: in an Ubuntu
-#   24.04 distrobox):
+#   Linux x86_64 (Rust, CMake, a C compiler, libusb-1.0 headers; for the Steam
+#   Deck: in an Ubuntu 24.04 distrobox):
 #     dist/Rust.Recomp.RED-v<version>-linux-x86_64.AppImage
 #       with recomplauncher.json at its root, Zig inside (SteamOS has no C compiler) and the static type2
 #       AppImage runtime (no FUSE 2 needed). appimagetool needs the `file`
@@ -128,8 +128,50 @@ export CMAKE_GENERATOR="Unix Makefiles"
 DLL_TARGET=$REPO/target/dll
 cargo build --release -p red-analyze -p red-prepare
 T=${CARGO_TARGET_DIR:-target}/release
-cargo build --release -p red-run --features dll --target-dir "$DLL_TARGET"
+if [ -n "$MAC" ]; then
+    # libusb (Xbox One / Series and Switch 2 controllers over USB) and SDL with
+    # the fixes in tools/sdl3-patches, as tools/build-unix.sh does.
+    sh tools/build-libusb-mac.sh
+    export CMAKE_INCLUDE_PATH="$REPO/build/libusb-mac/include"
+    export CMAKE_LIBRARY_PATH="$REPO/build/libusb-mac/lib"
+    if sh tools/sdl3-src-mac.sh | grep "Patched SDL"; then
+        cargo clean --release -p sdl3-sys --target-dir "$DLL_TARGET" 2>/dev/null || true
+    fi
+fi
+build_run() {
+    if [ -z "$MAC" ]; then
+        cargo build --release -p red-run --features dll --target-dir "$DLL_TARGET"
+        return
+    fi
+    cp Cargo.lock build/Cargo.lock.saved
+    if cargo build --release -p red-run --features dll --target-dir "$DLL_TARGET" \
+        --config "patch.crates-io.sdl3-src.path=\"$REPO/build/sdl3-src-mac\""; then
+        ok=1
+    else
+        ok=
+    fi
+    cp build/Cargo.lock.saved Cargo.lock
+    [ -n "$ok" ]
+}
+cargo build --release -p red-analyze -p red-prepare
+T=${CARGO_TARGET_DIR:-target}/release
+build_run
 RUN=$DLL_TARGET/release/red-run
+if [ -n "$MAC" ]; then
+    USB=libusb-1.0.dylib
+else
+    USB=libusb-1.0.so
+fi
+if ! grep -q "$USB" "$RUN"; then
+    # SDL configured before libusb was there doesn't notice it: rebuild it once.
+    echo "Rebuilding SDL with libusb"
+    cargo clean --release -p sdl3-sys --target-dir "$DLL_TARGET"
+    build_run
+    if ! grep -q "$USB" "$RUN"; then
+        echo "red-run: SDL was built without libusb (install libusb-1.0 headers: libusb-1.0-0-dev)" >&2
+        exit 1
+    fi
+fi
 # A red-run with the game linked in must never go out: the release one is the
 # small `dll` build (as package.py checks).
 if [ "$(wc -c < "$RUN")" -gt $((12 << 20)) ]; then
@@ -147,6 +189,9 @@ rm -rf "$STAGE"
 mkdir -p "$R/runtime" "$R/dylibs" "$R/realesrgan/models"
 cp "$RUN" "$T/red-prepare" "$T/red-analyze" "$R/"
 if [ -n "$MAC" ]; then
+    # SDL loads it from next to red-run (@executable_path rpath). LGPL-2.1.
+    cp build/libusb-mac/lib/libusb-1.0.0.dylib "$R/libusb-1.0.dylib"
+    cp build/libusb-mac/COPYING "$R/COPYING.libusb"
     cp tools/release/unix/progress-mac.js "$R/"
 fi
 cp tools/red-check/runtime/rc_runtime.c tools/red-check/runtime/rc_cpu.h "$R/runtime/"
@@ -190,12 +235,21 @@ package.write_manifest(sys.argv[1], sys.argv[2])
 EOF
 
 if [ -n "$MAC" ]; then
+    USB_TEXT="libusb-1.0.dylib  libusb 1.0.30 (LGPL-2.1, COPYING.libusb), built unchanged from its official
+              source release (https://github.com/libusb/libusb/releases/tag/v1.0.30);
+              SDL3 loads it for Xbox One / Series controllers over USB.
+              Replace it with any compatible libusb-1.0.dylib build if you wish."
+    SDL_TEXT="SDL3 (zlib licence, https://libsdl.org), with the small fixes in
+                tools/sdl3-patches of this project's repository, through the sdl3 crate (MIT)"
     CC_TEXT="The setup compiles the game with your Mac's own C compiler (Apple's Command Line Tools)."
     ESRGAN_TEXT="realesrgan/   Real-ESRGAN (BSD-3-Clause) with realesrgan-ncnn-vulkan (MIT) and ncnn
               (BSD-3-Clause), the portable macOS build, run to upscale the game's
               images on your computer; details and licence texts in realesrgan/LICENSE.txt."
     WHERE="Inside RE Degeneration.app/Contents/Resources/red/:"
 else
+    USB_TEXT="libusb       not included: SDL3 opens the system's libusb-1.0 (LGPL-2.1) for some
+              controllers over USB when it is installed."
+    SDL_TEXT="SDL3 (zlib licence, https://libsdl.org) through the sdl3 crate (MIT)"
     CC_TEXT="zig/          Zig $ZIG_VERSION (MIT, zig/LICENSE; https://ziglang.org), unchanged: the setup
               compiles the game with its \`zig cc\`. It carries C library headers and
               sources under their own licences (glibc: LGPL-2.1, musl: MIT, and others;
@@ -223,13 +277,14 @@ dylibs/       ARM builds of libgcc and libstdc++ (GPL-3.0 with the GCC Runtime L
 red-run       includes:
               - touchHLE's OpenGL ES layer (MPL-2.0; source: tools/red-run/src/gles/ in
                 this project's repository, and https://github.com/touchHLE/touchHLE)
-              - SDL2 (zlib licence, https://libsdl.org) through touchHLE's rust-sdl2 fork (MIT)
+              - $SDL_TEXT
               - Imagination Technologies' PVRTC decoder (MIT, vendor/PVRTDecompress)
               - the Liberation Sans Bold font (SIL Open Font License 1.1,
                 LICENSE.LiberationSans), for the port's labels
               - symphonia (MPL-2.0, https://github.com/pdeljanov/Symphonia)
               - other Rust crates listed in Cargo.lock in the repository, under their own
                 licences (MIT and/or Apache-2.0)
+$USB_TEXT
 $ESRGAN_TEXT
 $CC_TEXT
 EOF
@@ -317,7 +372,7 @@ fi
 mkdir -p dist
 if [ -n "$MAC" ]; then
     # Ad-hoc signed (no Developer ID): every program, then the app.
-    for f in red-run red-prepare red-analyze realesrgan/realesrgan-ncnn-vulkan; do
+    for f in red-run red-prepare red-analyze libusb-1.0.dylib realesrgan/realesrgan-ncnn-vulkan; do
         codesign -f -s - "$R/$f"
     done
     codesign -f -s - "$APP"

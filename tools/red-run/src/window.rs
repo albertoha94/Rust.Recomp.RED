@@ -1,4 +1,4 @@
-//! The game's window (SDL2), with the small API the GLES layer expects
+//! The game's window (SDL3), with the small API the GLES layer expects
 //! (the same shape as touchHLE's window, see gles/gles1_on_gl2.rs).
 
 #[allow(dead_code)]
@@ -7,7 +7,7 @@ pub enum GLVersion {
     GL21Compat,
 }
 
-pub struct GLContext(sdl2::video::GLContext);
+pub struct GLContext(sdl3::video::GLContext);
 
 impl GLContext {
     pub fn is_current(&self) -> bool {
@@ -24,11 +24,11 @@ pub enum Input {
     /// The mouse wheel turned: notches, positive away from the user.
     Wheel(i32),
     /// A key went down or up (key repeats are dropped); shift held.
-    Key(sdl2::keyboard::Scancode, bool, bool),
+    Key(Scancode, bool, bool),
     /// A controller button went down or up.
-    Pad(sdl2::controller::Button, bool),
+    Pad(Button, bool),
     /// A controller axis moved (-32768..32767; triggers 0..32767).
-    Axis(sdl2::controller::Axis, i16),
+    Axis(Axis, i16),
     /// The mouse moved with no button held (window x, y).
     Hover(f32, f32),
     /// The mouse moved by (x, y) window units (any buttons; also while the
@@ -70,35 +70,12 @@ pub fn hidden() -> bool {
 /// (`SDL_TOUCH_MOUSEID`).
 const TOUCH_MOUSE: u32 = u32::MAX;
 
-/// On a Steam Deck: SteamOS's own SDL instead of the one built in (SDL's
-/// "dynamic API": the built-in one hands every call over to the library that
-/// `SDL_DYNAMIC_API` names). The built-in SDL 2.26 has no driver for the
-/// Deck's controls and only sees Steam's virtual controller, which has no
-/// trackpads; SteamOS's reads the Deck's own. If that library is missing or
-/// doesn't fit, SDL says so and uses the built-in one. Only on a Deck, and
-/// before the first SDL call.
-pub fn use_system_sdl() {
-    const LIB: &str = "/usr/lib/libSDL2-2.0.so.0";
-    if crate::actions::on_deck() && std::env::var_os("SDL_DYNAMIC_API").is_none() && std::path::Path::new(LIB).exists() {
-        std::env::set_var("SDL_DYNAMIC_API", LIB);
-    }
-}
-
-/// Drops controller buttons SDL 2.26 doesn't know (the system's newer SDL may
-/// send them, `use_system_sdl`): the Rust wrapper panics on them.
-#[cfg(target_os = "linux")]
-unsafe extern "C" fn known_buttons(_: *mut std::ffi::c_void, e: *mut sdl2::sys::SDL_Event) -> std::ffi::c_int {
-    use sdl2::sys::{SDL_EventType as E, SDL_GameControllerButton as B};
-    let t = (*e).type_;
-    let button = t == E::SDL_CONTROLLERBUTTONDOWN as u32 || t == E::SDL_CONTROLLERBUTTONUP as u32;
-    (!button || (*e).cbutton.button < B::SDL_CONTROLLER_BUTTON_MAX as u8) as _
-}
-
 /// A desktop's size in real pixels (`density` of them per unit: 2 on a Retina
-/// Mac), the longer side as the width: the game is always landscape, and a
+/// Mac; 0: not given), the longer side as the width: the game is always landscape, and a
 /// Steam Deck's panel can report itself as portrait.
 fn real_pixels(w: i32, h: i32, density: f32) -> (u32, u32) {
-    let px = |v: i32| (v.max(1) as f32 * density).round() as u32;
+    let d = if density > 0.0 { density } else { 1.0 };
+    let px = |v: i32| (v.max(1) as f32 * d).round() as u32;
     (px(w.max(h)), px(w.min(h)))
 }
 
@@ -114,17 +91,17 @@ pub fn fit(w: u32, h: u32) -> (f32, f32, f32, f32) {
 }
 
 pub struct Window {
-    _sdl: sdl2::Sdl,
-    video_ctx: sdl2::VideoSubsystem,
-    window: sdl2::video::Window,
-    events: sdl2::EventPump,
-    /// None if SDL's game-controller subsystem didn't start.
-    controllers: Option<sdl2::GameControllerSubsystem>,
-    /// Open controllers (kept open so their events arrive).
-    pads: Vec<sdl2::controller::GameController>,
+    _sdl: sdl3::Sdl,
+    video_ctx: sdl3::VideoSubsystem,
+    window: sdl3::video::Window,
+    events: sdl3::EventPump,
+    /// None if SDL's gamepad subsystem didn't start.
+    controllers: Option<sdl3::GamepadSubsystem>,
+    /// Open controllers (kept open so their events arrive), with their ids.
+    pads: Vec<(u32, sdl3::gamepad::Gamepad)>,
     pub quit: bool,
     /// The Return key of an Alt+Enter: its key-up is not passed on either.
-    alt_enter: Option<sdl2::keyboard::Scancode>,
+    alt_enter: Option<Scancode>,
     /// The mouse is captured for gameplay (`set_relative`).
     relative: bool,
     /// The system cursor is shown (`set_cursor`).
@@ -143,22 +120,18 @@ pub struct Window {
 impl Window {
     /// A window of `w` x `h` pixels.
     /// A push-style 16-bit audio output (the run loop feeds it).
-    pub fn open_audio(&self, rate: i32, channels: u8) -> Result<sdl2::audio::AudioQueue<i16>, String> {
-        let audio = self._sdl.audio()?;
-        let spec = sdl2::audio::AudioSpecDesired { freq: Some(rate), channels: Some(channels), samples: Some(1024) };
-        let q = audio.open_queue::<i16, _>(None, &spec)?;
-        q.resume();
-        Ok(q)
+    pub fn open_audio(&self, rate: i32, channels: u8) -> Result<AudioOut, String> {
+        AudioOut::open(&self._sdl, rate, channels)
     }
 
     pub fn new(title: &str, w: u32, h: u32) -> Result<Window, String> {
         // Controllers keep working while the window is in the background: with
         // two windows on one computer (Local Match), each player's pad drives
         // its own window whichever one has focus.
-        sdl2::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
-        let sdl = sdl2::init()?;
-        let video_ctx = sdl.video()?;
-        println!("SDL {} ({})", sdl2::version::version(), video_ctx.current_video_driver());
+        sdl3::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
+        let sdl = sdl3::init().map_err(|e| e.to_string())?;
+        let video_ctx = sdl.video().map_err(|e| e.to_string())?;
+        println!("SDL {} ({})", sdl3::version::version(), video_ctx.current_video_driver());
         let player = PLAYER.get().copied().unwrap_or(1);
         let title = if player > 1 { format!("{title} - PLAYER {player}") } else { title.to_string() };
         // A split-screen child (split.rs) draws off screen for player 1's
@@ -166,19 +139,15 @@ impl Window {
         // controllers (player 1 sends it its controller's events).
         let child = false;
         let mut builder = video_ctx.window(&title, if child { 64 } else { w }, if child { 64 } else { h });
-        builder.position_centered().opengl().allow_highdpi();
+        builder.position_centered().opengl().high_pixel_density();
         if child || hidden() {
             builder.hidden();
         } else {
             builder.resizable();
         }
         let window = builder.build().map_err(|e| e.to_string())?;
-        let events = sdl.event_pump()?;
-        #[cfg(target_os = "linux")]
-        unsafe {
-            sdl2::sys::SDL_SetEventFilter(Some(known_buttons), std::ptr::null_mut());
-        }
-        let controllers = if child || NO_PADS.get().copied().unwrap_or(false) { None } else { sdl.game_controller().ok() };
+        let events = sdl.event_pump().map_err(|e| e.to_string())?;
+        let controllers = if child || NO_PADS.get().copied().unwrap_or(false) { None } else { sdl.gamepad().ok() };
         let mut w = Window { _sdl: sdl, video_ctx, window, events, controllers, pads: Vec::new(), quit: false, alt_enter: None, relative: false, cursor: true, windowed_rect: None, steam_kbm: crate::steam_kbm::SteamKbm::new(), trackpad: Default::default(), opened: std::time::Instant::now() };
         // RED_HIDDEN_FULL: a hidden window at full screen's size, to check
         // the picture and the mouse without showing it.
@@ -195,18 +164,18 @@ impl Window {
         match version {
             GLVersion::GLES11 => {
                 attr.set_context_version(1, 1);
-                attr.set_context_profile(sdl2::video::GLProfile::GLES);
+                attr.set_context_profile(sdl3::video::GLProfile::GLES);
             }
             GLVersion::GL21Compat => {
                 attr.set_context_version(2, 1);
-                attr.set_context_profile(sdl2::video::GLProfile::Compatibility);
+                attr.set_context_profile(sdl3::video::GLProfile::Compatibility);
             }
         }
-        self.window.gl_create_context().map(GLContext)
+        self.window.gl_create_context().map(GLContext).map_err(|e| e.to_string())
     }
 
     pub fn gl_get_proc_address(&self, procname: &str) -> *const std::ffi::c_void {
-        self.video_ctx.gl_get_proc_address(procname) as *const _
+        self.video_ctx.gl_get_proc_address(procname).map_or(std::ptr::null(), |f| f as *const _)
     }
 
     /// # Safety
@@ -221,19 +190,20 @@ impl Window {
 
     /// Size of the drawable area in pixels.
     pub fn drawable_size(&self) -> (u32, u32) {
-        self.window.drawable_size()
+        self.window.size_in_pixels()
     }
 
     /// Handles window events: returns mouse, keyboard and controller input.
     /// Controllers are opened as they are found (also when plugged in later).
     pub fn poll_events(&mut self) -> Vec<Input> {
-        use sdl2::event::Event;
-        use sdl2::keyboard::{Mod, Scancode};
-        use sdl2::mouse::MouseButton;
+        use sdl3::event::{Event, WindowEvent};
+        use sdl3::keyboard::Mod;
+        use sdl3::mouse::MouseButton;
         let mut out = Vec::new();
         let mut added = Vec::new();
         let mut toggle = false;
-        let pad_ids: Vec<u32> = self.pads.iter().map(|p| p.instance_id()).collect();
+        test_pad::plug(self.opened);
+        let pad_ids: Vec<u32> = self.pads.iter().map(|p| p.0).collect();
         let wanted = |which: u32| match ONLY_PAD.get().copied().flatten() {
             None => true,
             Some(n) => pad_ids.iter().position(|&i| i == which) == Some(n),
@@ -242,11 +212,11 @@ impl Window {
         // to (split.rs); the others' are sent to their copy of the game.
         // The join screen takes the presses (releases still reach the game,
         // so nothing held when it opened stays held).
-        let attached: Vec<u32> = self.pads.iter().filter(|p| p.attached()).map(|p| p.instance_id()).collect();
+        let attached: Vec<u32> = self.pads.iter().filter(|p| p.1.connected()).map(|p| p.0).collect();
         // The controllers whose trackpads SDL reads (a Steam Deck's own; not
         // the one Steam puts in its place).
-        let valve: Vec<u32> = self.pads.iter().filter(|p| p.attached() && p.vendor_id() == Some(crate::steam_kbm::VALVE)).map(|p| p.instance_id()).collect();
-        let trackpads: Vec<u32> = self.pads.iter().filter(|p| valve.contains(&p.instance_id()) && touchpads(p) > 0).map(|p| p.instance_id()).collect();
+        let valve: Vec<u32> = self.pads.iter().filter(|p| p.1.connected() && p.1.vendor_id() == Some(crate::steam_kbm::VALVE)).map(|p| p.0).collect();
+        let trackpads: Vec<u32> = self.pads.iter().filter(|p| valve.contains(&p.0) && p.1.touchpads_count() > 0).map(|p| p.0).collect();
         let pad = |which: u32, e: Input, out: &mut Vec<Input>| {
             let _ = &attached;
             crate::trackpad::set_direct(trackpads.contains(&which));
@@ -269,31 +239,32 @@ impl Window {
         // come before it in this pass).
         for e in &events {
             match e {
-                Event::ControllerButtonDown { which, button, .. } if valve.contains(which) => {
-                    crate::steam_kbm::trace(|| format!("{now:.3} controller {which}: {button:?}"));
+                Event::GamepadButtonDown { which, button, .. } if valve.contains(&which.raw()) => {
+                    crate::steam_kbm::trace(|| format!("{now:.3} controller {}: {button:?}", which.raw()));
                     steam.pad_button(*button as i32, true, now);
                 }
-                Event::ControllerButtonUp { which, button, .. } if valve.contains(which) => steam.pad_button(*button as i32, false, now),
-                Event::ControllerTouchpadDown { which, touchpad, finger, .. } if valve.contains(which) => steam.pad_touch(*touchpad as i32, *finger as i32, Some(true), now),
-                Event::ControllerTouchpadMotion { which, touchpad, finger, .. } if valve.contains(which) => steam.pad_touch(*touchpad as i32, *finger as i32, None, now),
-                Event::ControllerTouchpadUp { which, touchpad, finger, .. } if valve.contains(which) => steam.pad_touch(*touchpad as i32, *finger as i32, Some(false), now),
-                Event::ControllerAxisMotion { which, axis, value, .. } if valve.contains(which) => steam.pad_axis(*axis as usize, *value, now),
+                Event::GamepadButtonUp { which, button, .. } if valve.contains(&which.raw()) => steam.pad_button(*button as i32, false, now),
+                Event::GamepadTouchpadDown { which, touchpad, finger, .. } if valve.contains(&which.raw()) => steam.pad_touch(*touchpad, *finger, Some(true), now),
+                Event::GamepadTouchpadMotion { which, touchpad, finger, .. } if valve.contains(&which.raw()) => steam.pad_touch(*touchpad, *finger, None, now),
+                Event::GamepadTouchpadUp { which, touchpad, finger, .. } if valve.contains(&which.raw()) => steam.pad_touch(*touchpad, *finger, Some(false), now),
+                Event::GamepadAxisMotion { which, axis, value, .. } if valve.contains(&which.raw()) => steam.pad_axis(Axis::from(*axis) as usize, *value, now),
                 _ => {}
             }
             // The trackpads again, for the aim.
             match e {
-                Event::ControllerTouchpadDown { which, touchpad, x, y, .. } | Event::ControllerTouchpadMotion { which, touchpad, x, y, .. }
-                    if trackpads.contains(which) && wanted(*which) =>
+                Event::GamepadTouchpadDown { which, touchpad, x, y, .. } | Event::GamepadTouchpadMotion { which, touchpad, x, y, .. }
+                    if trackpads.contains(&which.raw()) && wanted(which.raw()) =>
                 {
                     crate::trackpad::set_direct(true);
-                    let d = trackpad.moved(*touchpad as i32, (*x, *y), now);
+                    let d = trackpad.moved(*touchpad, (*x, *y), now);
                     swipe = (swipe.0 + d.0, swipe.1 + d.1);
                 }
-                Event::ControllerTouchpadUp { which, touchpad, .. } if trackpads.contains(which) => trackpad.lifted(*touchpad as i32, now),
-                Event::Window { win_event: sdl2::event::WindowEvent::FocusLost, .. } => trackpad.focus_lost(),
+                Event::GamepadTouchpadUp { which, touchpad, .. } if trackpads.contains(&which.raw()) => trackpad.lifted(*touchpad, now),
+                Event::Window { win_event: WindowEvent::FocusLost, .. } => trackpad.focus_lost(),
                 _ => {}
             }
             crate::steam_kbm::trace_event(e, now);
+            pad_trace(e, now);
         }
         if swipe != (0.0, 0.0) {
             crate::steam_kbm::trace(|| format!("{now:.3} right trackpad moved {:.4},{:.4}", swipe.0, swipe.1));
@@ -308,26 +279,26 @@ impl Window {
                 Event::MouseButtonUp { mouse_btn: MouseButton::Left, which, .. } if which != TOUCH_MOUSE && steam.button(0, false) => {}
                 Event::MouseButtonDown { mouse_btn: MouseButton::Right, which, .. } if which != TOUCH_MOUSE && steam.button(1, true) => {}
                 Event::MouseButtonUp { mouse_btn: MouseButton::Right, which, .. } if which != TOUCH_MOUSE && steam.button(1, false) => {}
-                Event::MouseWheel { y, .. } if y != 0 && steam.wheel() => {}
-                Event::MouseButtonDown { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(0, x as f32, y as f32)),
+                Event::MouseWheel { y, .. } if y != 0.0 && steam.wheel() => {}
+                Event::MouseButtonDown { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(0, x, y)),
                 Event::MouseMotion { which, mousestate, x, y, xrel, yrel, .. } => {
                     // Steam moves the mouse with the trackpad too, whose
                     // finger turns the aim already; nor do touches on the
                     // Deck's screen aim.
                     if which != TOUCH_MOUSE && !trackpad.takes_mouse(now) {
-                        out.push(Input::MouseDelta(xrel as f32, yrel as f32));
+                        out.push(Input::MouseDelta(xrel, yrel));
                     }
                     if !self.relative {
                         // A left button the controller holds (its press was
                         // dropped) doesn't make the moves drags.
-                        out.push(if mousestate.left() && !steam.left_held() { Input::Mouse(1, x as f32, y as f32) } else { Input::Hover(x as f32, y as f32) });
+                        out.push(if mousestate.left() && !steam.left_held() { Input::Mouse(1, x, y) } else { Input::Hover(x, y) });
                     }
                 }
-                Event::MouseButtonUp { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(3, x as f32, y as f32)),
+                Event::MouseButtonUp { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(3, x, y)),
                 Event::MouseButtonDown { mouse_btn: MouseButton::Right, .. } => out.push(Input::RightMouse(true)),
                 Event::MouseButtonUp { mouse_btn: MouseButton::Right, .. } => out.push(Input::RightMouse(false)),
-                Event::MouseWheel { y, direction, .. } if y != 0 => {
-                    let flipped = direction == sdl2::mouse::MouseWheelDirection::Flipped;
+                Event::MouseWheel { integer_y: y, direction, .. } if y != 0 => {
+                    let flipped = direction == sdl3::mouse::MouseWheelDirection::Flipped;
                     out.push(Input::Wheel(if flipped { -y } else { y }));
                 }
                 // Alt+Enter: full screen <-> window (not passed to the game).
@@ -348,26 +319,29 @@ impl Window {
                 Event::KeyUp { scancode: Some(k), keymod, .. } => {
                     out.push(Input::Key(k, false, keymod.intersects(Mod::LSHIFTMOD | Mod::RSHIFTMOD)))
                 }
-                Event::Window { win_event: sdl2::event::WindowEvent::Leave, .. } => out.push(Input::Leave),
-                Event::Window { win_event: sdl2::event::WindowEvent::FocusGained, .. } => out.push(Input::Focus(true)),
-                Event::Window { win_event: sdl2::event::WindowEvent::FocusLost, .. } => out.push(Input::Focus(false)),
-                Event::ControllerDeviceAdded { which, .. } => added.push(which),
-                Event::ControllerDeviceRemoved { which, .. } if pad_ids.contains(&which) => {
-                    if let Some(i) = self.pads.iter().position(|p| p.instance_id() == which) {
-                        println!("controller disconnected: {}", self.pads[i].name());
+                Event::Window { win_event: WindowEvent::MouseLeave, .. } => out.push(Input::Leave),
+                Event::Window { win_event: WindowEvent::FocusGained, .. } => out.push(Input::Focus(true)),
+                Event::Window { win_event: WindowEvent::FocusLost, .. } => out.push(Input::Focus(false)),
+                Event::GamepadAdded { which, .. } => added.push(which),
+                Event::GamepadRemoved { which, .. } if pad_ids.contains(&which.raw()) => {
+                    if let Some(i) = self.pads.iter().position(|p| p.0 == which.raw()) {
+                        println!("controller disconnected: {}", self.pads[i].1.name().unwrap_or_default());
                         self.pads.remove(i);
                     }
                     out.push(Input::PadPlugged(false));
                 }
-                Event::ControllerButtonDown { button, which, .. } if wanted(which) => {
+                // Buttons past the last one the port knows (a Deck's right
+                // trackpad pressed, which Steam makes a click of): not used.
+                Event::GamepadButtonDown { button, .. } | Event::GamepadButtonUp { button, .. } if button as i32 > sdl3::gamepad::Button::Touchpad as i32 => {}
+                Event::GamepadButtonDown { button, which, .. } if wanted(which.raw()) => {
                     // The kind of the controller pressed: its glyphs and picture.
-                    if let Some(p) = self.pads.iter().find(|p| p.instance_id() == which) {
-                        crate::actions::set_device(pad_device(p));
+                    if let Some(p) = self.pads.iter().find(|p| p.0 == which.raw()) {
+                        crate::actions::set_device(pad_device(&p.1));
                     }
-                    pad(which, Input::Pad(button, true), &mut out)
+                    pad(which.raw(), Input::Pad(label(&self.pads, which.raw(), button), true), &mut out)
                 }
-                Event::ControllerButtonUp { button, which, .. } if wanted(which) => pad(which, Input::Pad(button, false), &mut out),
-                Event::ControllerAxisMotion { axis, value, which, .. } if wanted(which) => pad(which, Input::Axis(axis, value), &mut out),
+                Event::GamepadButtonUp { button, which, .. } if wanted(which.raw()) => pad(which.raw(), Input::Pad(label(&self.pads, which.raw(), button), false), &mut out),
+                Event::GamepadAxisMotion { axis, value, which, .. } if wanted(which.raw()) => pad(which.raw(), Input::Axis(Axis::from(axis), value), &mut out),
                 _ => {}
             }
         }
@@ -376,11 +350,25 @@ impl Window {
         }
         if let Some(gc) = &self.controllers {
             for which in added {
+                // One already open isn't opened again; with the test pad, only
+                // that one (not the user's own).
+                if self.pads.iter().any(|p| p.0 == which.raw()) || !test_pad::mine(which.raw()) {
+                    continue;
+                }
                 if let Ok(pad) = gc.open(which) {
-                    println!("controller connected: {} ({:04x}:{:04x}, {:?})", pad.name(), pad.vendor_id().unwrap_or(0), pad.product_id().unwrap_or(0), pad_device(&pad));
-                    crate::steam_kbm::trace(|| format!("controller {} has {} trackpads", pad.instance_id(), touchpads(&pad)));
-                    crate::actions::set_device(pad_device(&pad));
-                    self.pads.push(pad);
+                    use sdl3::gamepad::Button as P;
+                    let faces: Vec<String> = [P::South, P::East, P::West, P::North].iter().map(|&b| format!("{:?}", Button::of(&pad, b))).collect();
+                    let kind = pad_device(&pad);
+                    println!(
+                        "controller connected: {} ({:04x}:{:04x}, {kind:?}; south, east, west, north: {})",
+                        pad.name().unwrap_or_default(),
+                        pad.vendor_id().unwrap_or(0),
+                        pad.product_id().unwrap_or(0),
+                        faces.join(" ")
+                    );
+                    crate::steam_kbm::trace(|| format!("controller {} has {} trackpads", which.raw(), pad.touchpads_count()));
+                    crate::actions::set_device(kind);
+                    self.pads.push((which.raw(), pad));
                     out.push(Input::PadPlugged(true));
                 }
             }
@@ -400,12 +388,13 @@ impl Window {
                 }
                 return;
             }
-            self._sdl.mouse().set_relative_mouse_mode(on);
+            self._sdl.mouse().set_relative_mouse_mode(&self.window, on);
             // Let go: the cursor comes back at the centre (else wherever it
-            // was when captured, maybe off the picture).
-            if !on {
+            // was when captured, maybe off the picture). Not once another
+            // window has the focus: the pointer is the player's again.
+            if !on && self.window.has_input_focus() {
                 let (w, h) = self.window.size();
-                self._sdl.mouse().warp_mouse_in_window(&self.window, w as i32 / 2, h as i32 / 2);
+                self._sdl.mouse().warp_mouse_in_window(&self.window, w as f32 / 2.0, h as f32 / 2.0);
             }
         }
     }
@@ -431,7 +420,7 @@ impl Window {
     pub fn mouse(&self) -> Option<(f32, f32)> {
         (!hidden()).then(|| {
             let m = self.events.mouse_state();
-            (m.x() as f32, m.y() as f32)
+            (m.x(), m.y())
         })
     }
 
@@ -439,13 +428,13 @@ impl Window {
     /// the pointer). Not in a hidden test window (it would move the user's).
     pub fn warp(&mut self, x: f32, y: f32) {
         if !hidden() {
-            self._sdl.mouse().warp_mouse_in_window(&self.window, x.round() as i32, y.round() as i32);
+            self._sdl.mouse().warp_mouse_in_window(&self.window, x, y);
         }
     }
 
     /// Controllers connected now.
     pub fn pad_count(&self) -> usize {
-        self.pads.iter().filter(|p| p.attached()).count()
+        self.pads.iter().filter(|p| p.1.connected()).count()
     }
 
     /// The window's size in the units mouse events use.
@@ -455,14 +444,7 @@ impl Window {
 
     /// Size of the desktop the window is on, in real pixels.
     pub fn desktop_size(&self) -> (u32, u32) {
-        let i = self.window.display_index().unwrap_or(0);
-        self.video_ctx.desktop_display_mode(i).map_or((960, 640), |m| real_pixels(m.w, m.h, self.density()))
-    }
-
-    /// Pixels per window unit (macOS on a Retina screen: 2; Windows: 1).
-    fn density(&self) -> f32 {
-        let ((w, _), (pw, _)) = (self.window.size(), self.window.drawable_size());
-        if w > 0 && pw > 0 { pw as f32 / w as f32 } else { 1.0 }
+        self.window.get_display().and_then(|d| d.get_mode()).map_or((960, 640), |m| real_pixels(m.w, m.h, m.pixel_density))
     }
 
     /// Where the picture is, in the units mouse events use (see `fit`).
@@ -484,35 +466,26 @@ impl Window {
     /// Elsewhere SDL's own (`SDL_SetWindowFullscreen`). Linux: the desktop
     /// (KDE) doesn't take the borderless window for a full screen one and
     /// draws its panel over it. macOS: the system's own full screen (a Space
-    /// of its own, no menu bar), the same as the green button's.
+    /// of its own, no menu bar), the same as the green button's: either one
+    /// undoes the other.
     /// (A hidden test window is always the borderless one: SDL's would show it.)
     pub fn toggle_fullscreen(&mut self) {
         #[cfg(not(windows))]
         if !hidden() {
-            use sdl2::video::FullscreenType::{Desktop, Off};
-            let known = self.window.fullscreen_state() != Off;
-            let real = real_fullscreen().unwrap_or(known);
-            let mut set = |on: bool| {
-                if let Err(e) = self.window.set_fullscreen(if on { Desktop } else { Off }) {
-                    println!("window: full screen switch failed: {e}");
-                }
-            };
-            // SDL 2 doesn't notice the green button: told first what is, so
-            // one press switches.
-            if real != known {
-                set(real);
+            let on = self.window.fullscreen_state() != sdl3::video::FullscreenType::Off;
+            if let Err(e) = self.window.set_fullscreen(!on) {
+                println!("window: full screen switch failed: {e}");
             }
-            set(!real);
             return;
         }
-        use sdl2::video::WindowPos::Positioned;
+        use sdl3::video::WindowPos::Positioned;
         if let Some((x, y, w, h)) = self.windowed_rect.take() {
             self.window.set_bordered(true);
             let _ = self.window.set_size(w, h);
             self.window.set_position(Positioned(x), Positioned(y));
             return;
         }
-        let Ok(r) = self.window.display_index().and_then(|i| self.video_ctx.display_bounds(i)) else {
+        let Ok(r) = self.window.get_display().and_then(|d| d.get_bounds()) else {
             println!("window: no display bounds, full screen switch skipped");
             return;
         };
@@ -531,43 +504,300 @@ fn full_rect(x: i32, y: i32, w: u32, h: u32) -> (i32, i32, u32, u32) {
     (x, y, w, h + 1)
 }
 
-/// macOS: the window in front is in full screen now, whoever asked for it
-/// (SDL or the window's green button).
-#[cfg(target_os = "macos")]
-fn real_fullscreen() -> Option<bool> {
-    use std::ffi::{c_char, c_void};
-    #[link(name = "objc")]
-    extern "C" {
-        fn objc_getClass(name: *const c_char) -> *mut c_void;
-        fn sel_registerName(name: *const c_char) -> *mut c_void;
-        fn objc_msgSend();
-    }
-    /// NSWindowStyleMaskFullScreen.
-    const FULL: usize = 1 << 14;
-    unsafe {
-        let get: unsafe extern "C" fn(*mut c_void, *mut c_void) -> *mut c_void = std::mem::transmute(objc_msgSend as unsafe extern "C" fn());
-        let app = get(objc_getClass(c"NSApplication".as_ptr()), sel_registerName(c"sharedApplication".as_ptr()));
-        let window = get(app, sel_registerName(c"keyWindow".as_ptr()));
-        (!window.is_null()).then(|| get(window, sel_registerName(c"styleMask".as_ptr())) as usize & FULL != 0)
-    }
-}
-
-#[cfg(all(unix, not(target_os = "macos")))]
-fn real_fullscreen() -> Option<bool> {
-    None
-}
-
-/// The controller's trackpads that SDL reads.
-fn touchpads(p: &sdl2::controller::GameController) -> i32 {
-    use sdl2::sys::{SDL_GameControllerFromInstanceID, SDL_GameControllerGetNumTouchpads};
-    unsafe { SDL_GameControllerGetNumTouchpads(SDL_GameControllerFromInstanceID(p.instance_id() as _)) }
-}
-
 /// The kind of a controller (Xbox, PS5, Switch, Steam Deck) from its name and
 /// USB ids.
-fn pad_device(p: &sdl2::controller::GameController) -> crate::actions::Device {
-    let joy = p.name();
-    crate::actions::Device::of(&joy, p.vendor_id(), p.product_id())
+fn pad_device(p: &sdl3::gamepad::Gamepad) -> crate::actions::Device {
+    crate::actions::Device::of(&p.name().unwrap_or_default(), p.vendor_id(), p.product_id())
+}
+
+/// Button `b` of controller `which`, by its printed label (SDL3 names face
+/// buttons by place, the game's code by label).
+fn label(pads: &[(u32, sdl3::gamepad::Gamepad)], which: u32, b: sdl3::gamepad::Button) -> Button {
+    pads.iter().find(|p| p.0 == which).map_or(Button::from_place(b), |p| Button::of(&p.1, b))
+}
+
+/// RED_PAD_TRACE=1: prints every controller button press / release and each
+/// stick or trigger crossing half way, as SDL reports them (checks a real
+/// controller reaches the game, e.g. one SDL drives through libusb);
+/// RED_PAD_TRACE=2: every stick / trigger move too.
+fn pad_trace(e: &sdl3::event::Event, now: f64) {
+    use sdl3::event::Event;
+    static LEVEL: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    let level = *LEVEL.get_or_init(|| std::env::var("RED_PAD_TRACE").ok().and_then(|v| v.parse().ok()).unwrap_or(0));
+    if level == 0 {
+        return;
+    }
+    thread_local! {
+        static ZONE: std::cell::RefCell<std::collections::HashMap<(u32, i32), i8>> = Default::default();
+    }
+    match e {
+        Event::GamepadButtonDown { which, button, .. } => println!("pad: {now:.3} controller {} {button:?} down", which.raw()),
+        Event::GamepadButtonUp { which, button, .. } => println!("pad: {now:.3} controller {} {button:?} up", which.raw()),
+        Event::GamepadAxisMotion { which, axis, value, .. } => {
+            let zone = if *value > 16384 { 1 } else if *value < -16384 { -1 } else { 0 };
+            let changed = ZONE.with(|z| z.borrow_mut().insert((which.raw(), *axis as i32), zone) != Some(zone));
+            if changed || level >= 2 {
+                println!("pad: {now:.3} controller {} {axis:?} {value}", which.raw());
+            }
+        }
+        _ => {}
+    }
+}
+
+/// RED_PLUG_PAD=xbox / ps5 / switch / deck: a virtual controller is plugged in
+/// when the window opens, and no real one is used (test runs without hands on
+/// one). `--key=F1-F2:VPad:N` holds its button N (SDL's gamepad numbers: 0
+/// south, 1 east, 2 west, 3 north, ...), `VAxis:N=v` its axis N: they come in
+/// through SDL as a real controller's do.
+pub mod test_pad {
+    use sdl3::sys::joystick as j;
+    use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+    /// Its joystick id (0: none).
+    static ID: AtomicU32 = AtomicU32::new(0);
+
+    fn kind() -> Option<&'static str> {
+        static KIND: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        KIND.get_or_init(|| std::env::var("RED_PLUG_PAD").ok()).as_deref()
+    }
+
+    /// A virtual controller is asked for.
+    pub fn wanted() -> bool {
+        kind().is_some()
+    }
+
+    /// Controller `id` may be opened.
+    pub fn mine(id: u32) -> bool {
+        !wanted() || id == ID.load(Relaxed)
+    }
+
+    /// Plugs it in, two seconds after the window opened (as one plugged in
+    /// later).
+    pub fn plug(opened: std::time::Instant) {
+        let Some(kind) = kind() else { return };
+        if ID.load(Relaxed) != 0 || opened.elapsed().as_secs() < 2 {
+            return;
+        }
+        let mut d = j::SDL_VirtualJoystickDesc::new();
+        d.r#type = j::SDL_JOYSTICK_TYPE_GAMEPAD.0 as u16;
+        let (name, ids) = match kind {
+            "switch" => (c"Nintendo Switch Pro Controller", (0x057e, 0x2009)),
+            "ps5" => (c"DualSense Wireless Controller", (0x054c, 0x0ce6)),
+            "deck" => (c"Steam Deck Controller", (crate::steam_kbm::VALVE, 0x1205)),
+            _ => (c"Xbox Series X Controller", (0x045e, 0x0b12)),
+        };
+        d.name = name.as_ptr();
+        (d.vendor_id, d.product_id) = ids;
+        (d.naxes, d.axis_mask) = (6, (1 << 6) - 1);
+        // (A Deck's trackpads' presses are buttons 20, left, and 21.)
+        let buttons = if kind == "deck" { 22 } else { 15 };
+        (d.nbuttons, d.button_mask) = (buttons, (1 << buttons) - 1);
+        let mut pads = [j::SDL_VirtualJoystickTouchpadDesc::default(); 2];
+        pads.iter_mut().for_each(|p| p.nfingers = 1);
+        if kind == "deck" {
+            (d.ntouchpads, d.touchpads) = (2, pads.as_ptr());
+        }
+        let id = unsafe { j::SDL_AttachVirtualJoystick(&d) };
+        println!("test: virtual {kind} controller plugged in (joystick {})", id.0);
+        ID.store(id.0.max(1), Relaxed);
+    }
+
+    fn joystick() -> *mut j::SDL_Joystick {
+        unsafe { j::SDL_GetJoystickFromID(j::SDL_JoystickID(ID.load(Relaxed))) }
+    }
+
+    pub fn button(n: i32, down: bool) {
+        if !unsafe { j::SDL_SetJoystickVirtualButton(joystick(), n, down) } {
+            println!("test: no virtual controller button {n} (RED_PLUG_PAD)");
+        }
+    }
+
+    pub fn axis(n: i32, v: i16) {
+        if !unsafe { j::SDL_SetJoystickVirtualAxis(joystick(), n, v) } {
+            println!("test: no virtual controller axis {n} (RED_PLUG_PAD)");
+        }
+    }
+}
+
+pub use sdl3::keyboard::Scancode;
+
+/// A controller button, named by the label printed on it (as SDL2 did with
+/// SDL_GAMECONTROLLER_USE_BUTTON_LABELS): A confirms on every controller,
+/// whichever side of the pad it is on (Nintendo's A is the right one).
+/// SDL3 names the face buttons by place, so `of` turns them into labels.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Button {
+    A,
+    B,
+    X,
+    Y,
+    Back,
+    Guide,
+    Start,
+    LeftStick,
+    RightStick,
+    LeftShoulder,
+    RightShoulder,
+    DPadUp,
+    DPadDown,
+    DPadLeft,
+    DPadRight,
+    Misc1,
+    Paddle1,
+    Paddle2,
+    Paddle3,
+    Paddle4,
+    Touchpad,
+}
+
+impl Button {
+    /// The button `b` of pad `p`, by its printed label.
+    pub(crate) fn of(p: &sdl3::gamepad::Gamepad, b: sdl3::gamepad::Button) -> Button {
+        use sdl3::gamepad::{Button as P, ButtonLabel as L};
+        if !matches!(b, P::South | P::East | P::West | P::North) {
+            return Button::from_place(b);
+        }
+        match p.button_label_for_gamepad_type(b) {
+            L::A | L::Cross => Button::A,
+            L::B | L::Circle => Button::B,
+            L::X | L::Square => Button::X,
+            L::Y | L::Triangle => Button::Y,
+            L::Unknown => Button::from_place(b),
+        }
+    }
+
+    /// By place, Xbox style (South = A).
+    fn from_place(b: sdl3::gamepad::Button) -> Button {
+        use sdl3::gamepad::Button as P;
+        match b {
+            P::South => Button::A,
+            P::East => Button::B,
+            P::West => Button::X,
+            P::North => Button::Y,
+            P::Back => Button::Back,
+            P::Guide => Button::Guide,
+            P::Start => Button::Start,
+            P::LeftStick => Button::LeftStick,
+            P::RightStick => Button::RightStick,
+            P::LeftShoulder => Button::LeftShoulder,
+            P::RightShoulder => Button::RightShoulder,
+            P::DPadUp => Button::DPadUp,
+            P::DPadDown => Button::DPadDown,
+            P::DPadLeft => Button::DPadLeft,
+            P::DPadRight => Button::DPadRight,
+            P::RightPaddle1 => Button::Paddle1,
+            P::LeftPaddle1 => Button::Paddle2,
+            P::RightPaddle2 => Button::Paddle3,
+            P::LeftPaddle2 => Button::Paddle4,
+            P::Touchpad => Button::Touchpad,
+            _ => Button::Misc1,
+        }
+    }
+
+    /// From the names of SDL's mapping strings (`--key=..:Pad:a`).
+    pub fn from_string(s: &str) -> Option<Button> {
+        Some(match s {
+            "a" => Button::A,
+            "b" => Button::B,
+            "x" => Button::X,
+            "y" => Button::Y,
+            "back" => Button::Back,
+            "guide" => Button::Guide,
+            "start" => Button::Start,
+            "leftstick" => Button::LeftStick,
+            "rightstick" => Button::RightStick,
+            "leftshoulder" => Button::LeftShoulder,
+            "rightshoulder" => Button::RightShoulder,
+            "dpup" => Button::DPadUp,
+            "dpdown" => Button::DPadDown,
+            "dpleft" => Button::DPadLeft,
+            "dpright" => Button::DPadRight,
+            "misc1" => Button::Misc1,
+            "paddle1" => Button::Paddle1,
+            "paddle2" => Button::Paddle2,
+            "paddle3" => Button::Paddle3,
+            "paddle4" => Button::Paddle4,
+            "touchpad" => Button::Touchpad,
+            _ => return None,
+        })
+    }
+}
+
+/// A controller axis (-32768..32767; triggers 0..32767).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Axis {
+    LeftX,
+    LeftY,
+    RightX,
+    RightY,
+    TriggerLeft,
+    TriggerRight,
+}
+
+impl From<sdl3::gamepad::Axis> for Axis {
+    fn from(a: sdl3::gamepad::Axis) -> Axis {
+        use sdl3::gamepad::Axis as P;
+        match a {
+            P::LeftX => Axis::LeftX,
+            P::LeftY => Axis::LeftY,
+            P::RightX => Axis::RightX,
+            P::RightY => Axis::RightY,
+            P::TriggerLeft => Axis::TriggerLeft,
+            P::TriggerRight => Axis::TriggerRight,
+        }
+    }
+}
+
+impl Axis {
+    /// From the names of SDL's mapping strings (`--key=..:Axis:lefty=-1`).
+    pub fn from_string(s: &str) -> Option<Axis> {
+        Some(match s {
+            "leftx" => Axis::LeftX,
+            "lefty" => Axis::LeftY,
+            "rightx" => Axis::RightX,
+            "righty" => Axis::RightY,
+            "lefttrigger" => Axis::TriggerLeft,
+            "righttrigger" => Axis::TriggerRight,
+            _ => return None,
+        })
+    }
+}
+
+/// A push-style 16-bit audio output: an SDL3 audio stream on the default
+/// device (what SDL2's audio queue was).
+pub struct AudioOut {
+    stream: *mut sdl3::sys::audio::SDL_AudioStream,
+    _audio: sdl3::AudioSubsystem,
+}
+
+impl AudioOut {
+    fn open(sdl: &sdl3::Sdl, rate: i32, channels: u8) -> Result<AudioOut, String> {
+        use sdl3::sys::audio as a;
+        let audio = sdl.audio().map_err(|e| e.to_string())?;
+        let spec = a::SDL_AudioSpec { format: a::SDL_AUDIO_S16, channels: channels as i32, freq: rate };
+        let stream = unsafe { a::SDL_OpenAudioDeviceStream(a::SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, None, std::ptr::null_mut()) };
+        if stream.is_null() {
+            return Err(sdl3::get_error().to_string());
+        }
+        unsafe { a::SDL_ResumeAudioStreamDevice(stream) };
+        Ok(AudioOut { stream, _audio: audio })
+    }
+
+    /// Bytes queued and not played yet.
+    pub fn size(&self) -> u32 {
+        unsafe { sdl3::sys::audio::SDL_GetAudioStreamQueued(self.stream) }.max(0) as u32
+    }
+
+    /// Adds samples (interleaved) to the end of the queue.
+    pub fn queue_audio(&self, data: &[i16]) -> bool {
+        unsafe { sdl3::sys::audio::SDL_PutAudioStreamData(self.stream, data.as_ptr().cast(), std::mem::size_of_val(data) as i32) }
+    }
+}
+
+impl Drop for AudioOut {
+    fn drop(&mut self) {
+        unsafe { sdl3::sys::audio::SDL_DestroyAudioStream(self.stream) };
+    }
 }
 
 #[cfg(test)]

@@ -34,7 +34,7 @@
 //! Linux only: Windows and macOS keep their behaviour (`RED_KBM_TRACE`
 //! works everywhere).
 
-use sdl2::keyboard::Scancode;
+use sdl3::keyboard::Scancode;
 
 /// A key / button from a Valve device matches the window's event within
 /// this long (seconds).
@@ -169,7 +169,7 @@ impl SteamKbm {
 
     /// Drop the window's key event? (`down`: pressed, else released.)
     pub fn key(&mut self, k: Scancode, down: bool) -> bool {
-        self.matched(Sent::Key(k as i32), down, || format!("key {}", k.name()))
+        self.matched(Sent::Key(k.to_i32()), down, || format!("key {}", k.name()))
     }
 
     /// Drop the window's mouse button event? (0 left, 1 right, 2 middle.)
@@ -253,8 +253,8 @@ pub fn trace(line: impl FnOnce() -> String) {
 }
 
 /// RED_KBM_TRACE=1: prints a key / mouse button / wheel event of the window.
-pub fn trace_event(e: &sdl2::event::Event, now: f64) {
-    use sdl2::event::Event;
+pub fn trace_event(e: &sdl3::event::Event, now: f64) {
+    use sdl3::event::Event;
     trace(|| match e {
         Event::KeyDown { scancode, repeat: false, .. } => format!("{now:.3} key {scancode:?} down"),
         Event::KeyUp { scancode, .. } => format!("{now:.3} key {scancode:?} up"),
@@ -399,7 +399,7 @@ mod tests {
     fn table_is_sdls() {
         // Linux KEY_ESC, KEY_ENTER, KEY_UP / LEFT / RIGHT / DOWN, KEY_A.
         for (code, sc) in [(1, Scancode::Escape), (28, Scancode::Return), (103, Scancode::Up), (105, Scancode::Left), (106, Scancode::Right), (108, Scancode::Down), (30, Scancode::A)] {
-            assert_eq!(LINUX_TO_SDL[code] as i32, sc as i32);
+            assert_eq!(LINUX_TO_SDL[code] as i32, sc.to_i32());
         }
     }
 
@@ -407,7 +407,7 @@ mod tests {
     #[test]
     fn linux_events() {
         use linux::*;
-        assert_eq!(sent(EV_KEY, 1, 1), Some(Sent::Key(Scancode::Escape as i32)));
+        assert_eq!(sent(EV_KEY, 1, 1), Some(Sent::Key(Scancode::Escape.to_i32())));
         assert_eq!(sent(EV_KEY, 1, 0), None);
         assert_eq!(sent(EV_KEY, 1, 2), None);
         assert_eq!(sent(EV_KEY, BTN_RIGHT, 1), Some(Sent::Button(1)));
@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn drops_what_the_controller_sent() {
-        let esc = Sent::Key(Scancode::Escape as i32);
+        let esc = Sent::Key(Scancode::Escape.to_i32());
         let mut f = with(&[esc, Sent::Button(0)], 1.0);
         assert!(f.key(Scancode::Escape, true));
         // A second Esc (a real keyboard) passes.
@@ -435,7 +435,7 @@ mod tests {
         let mut f = with(&[], 1.0);
         assert!(!f.key(Scancode::A, true) && !f.button(1, true) && !f.wheel());
         // No Valve controller open as a gamepad: its keys are the only input.
-        let mut f = with(&[Sent::Key(Scancode::Escape as i32)], 1.0);
+        let mut f = with(&[Sent::Key(Scancode::Escape.to_i32())], 1.0);
         f.update(false, 1.0);
         assert!(!f.key(Scancode::Escape, true));
         // Too old to be the same press.

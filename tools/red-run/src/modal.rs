@@ -73,13 +73,13 @@ mod mac {
         let tick: *mut (dyn FnMut() + 'static) = unsafe { std::mem::transmute(tick) };
         TICK.set(Some((tick, Instant::now())));
         unsafe {
-            use sdl2::sys::*;
+            use sdl3::sys::events::*;
             SDL_PumpEvents();
             // What SDL_PollEvent does when it pumps: a sentinel ends this
             // pass's events (and keeps the poll from pumping again; with an
             // older one still queued, SDL skips that one).
             let mut e: SDL_Event = std::mem::zeroed();
-            e.type_ = SDL_EventType::SDL_POLLSENTINEL as u32;
+            e.r#type = SDL_EVENT_POLL_SENTINEL.0;
             SDL_PushEvent(&mut e);
         }
         TICK.set(None);
@@ -90,7 +90,7 @@ mod mac {
 /// queue.
 pub fn quit_asked() -> bool {
     // SAFETY: looks at SDL's queue only.
-    unsafe { sdl2::sys::SDL_HasEvent(sdl2::sys::SDL_EventType::SDL_QUIT as u32) == sdl2::sys::SDL_bool::SDL_TRUE }
+    unsafe { sdl3::sys::events::SDL_HasEvent(sdl3::sys::events::SDL_EVENT_QUIT.0) }
 }
 
 /// Pumps the window system's events (see the top of this file). `tick` runs

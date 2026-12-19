@@ -46,6 +46,7 @@ it yet, please report what you find.
 | Controls picture on **F1** / View | ✅ Tested |
 | Steam Deck: the right trackpad turns the aim while L2 is held or the knife is out | ✅ Tested with simulated input. ⚠️ Not tested by hand, nor in Gaming Mode |
 | Steam Deck: in Desktop Mode, the keys and clicks Steam makes from the controller are ignored | ✅ Tested with simulated input. ⚠️ Not tested by hand |
+| macOS: Xbox One / Series controllers with a USB cable (macOS has no driver for them; the port brings its own). Bluetooth ones work without it | ⚠️ Built in, not tested with a real controller yet |
 | Prompts and controls picture for Xbox, PS5, Switch and Steam Deck controllers, following the device you use | ✅ Tested with simulated input. ⚠️ Not tested with each real controller |
 
 ### Menus and windows
@@ -176,8 +177,8 @@ Controller buttons go by the letter printed on them. LB / RB are L1 / R1 on a PS
 - Releases bundle Real-ESRGAN (BSD-3-Clause) with realesrgan-ncnn-vulkan (MIT). The Windows zip also bundles clang from
   llvm-mingw (Apache-2.0 with LLVM exceptions), the AppImage Zig (MIT) and the AppImage type2 runtime (MIT). See
   `THIRD-PARTY.txt` in the release. `tools/release/package-unix.sh` makes the macOS and Linux packages.
-- Built at compile time, not stored here: SDL2 (zlib licence) through touchHLE's rust-sdl2 fork (MIT), symphonia
-  (MPL-2.0) and the other crates in `Cargo.lock` under their own licences.
+- Built at compile time, not stored here: SDL3 (zlib licence) through the sdl3 crate (MIT), on macOS libusb (LGPL-2.1,
+  shipped unchanged beside the game as `libusb-1.0.dylib`), symphonia (MPL-2.0) and the other crates in `Cargo.lock` under their own licences.
 - Resident Evil: Degeneration and everything in it belong to Capcom. This repository holds none of it, and it is not
   affiliated with or endorsed by Capcom.
 

@@ -23,7 +23,8 @@ Day-by-day details: `DEVELOPMENT.md`.
   of the user's save.
 
 Not checked yet: the story played to its end, real PS5 / Switch controllers, the Steam Deck's controls by hand
-and in Gaming Mode, controllers on a Mac (wired Xbox ones need SDL3 and libusb, as in RE4), Linux systems other than SteamOS.
+and in Gaming Mode, a real controller on a Mac (wired Xbox ones are
+supported since 2026-12-19, SDL3 and libusb as in RE4, but only checked without one), Linux systems other than SteamOS.
 
 ## The engine is different: which handoff features apply
 

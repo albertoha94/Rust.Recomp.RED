@@ -645,7 +645,7 @@ fn end_movie(h: &mut Host) {
 /// game. Releases do (a key held from before mustn't stay down).
 fn movie_input(h: &mut Host, events: &mut Vec<crate::window::Input>) {
     use crate::window::Input as I;
-    use sdl2::keyboard::Scancode as K;
+    use crate::window::Scancode as K;
     let frame = h.gfx.as_ref().map_or(0, |g| g.frames);
     events.extend(crate::input::due_script(h, frame));
     let skip = events.iter().any(|e| match e {

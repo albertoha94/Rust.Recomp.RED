@@ -120,7 +120,7 @@ dylibs/       ARM builds of libgcc and libstdc++ (GPL-3.0 with the GCC Runtime L
 red-run.exe  includes:
               - touchHLE's OpenGL ES layer (MPL-2.0; source: tools/red-run/src/gles/
                 in this project's repository, and https://github.com/touchHLE/touchHLE)
-              - SDL2 (zlib licence, https://libsdl.org) through touchHLE's rust-sdl2 fork (MIT)
+              - SDL3 (zlib licence, https://libsdl.org) through the sdl3 crate (MIT)
               - Imagination Technologies' PVRTC decoder (MIT, vendor/PVRTDecompress)
               - symphonia (MPL-2.0, https://github.com/pdeljanov/Symphonia)
               - other Rust crates listed in Cargo.lock in the repository, under their own
