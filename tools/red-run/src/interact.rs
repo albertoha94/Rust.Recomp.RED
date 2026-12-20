@@ -34,6 +34,10 @@ const LOOKS: &[(&str, (i32, i32), &str, bool)] = &[
     ("ID_Ingame_Take", (2, 3), "Take", false),
     ("ID_Ingame_Kick", (4, 1), "Kick", false),
     ("ID_Ingame_ClimbThrough", (1, 1), "Climb over", false),
+    ("ID_Ingame_Enter", (0, 2), "Enter", false),
+    ("ID_Ingame_Exit", (0, 2), "Exit", false),
+    ("ID_Ingame_Check", (0, 0), "Check", false),
+    ("ID_Ingame_Talk", (5, 2), "Talk", false),
 ];
 
 pub fn look(id: u32) -> Option<Look> {
@@ -238,6 +242,11 @@ mod tests {
         assert_eq!(look(0x76c0b0f5).unwrap().label, Some("Drop down"));
         assert_eq!(look(0x10de1306).unwrap().label, Some("Take"));
         assert!(look(0xc0043f28).unwrap().urgent);
+        // 2026-12-19.
+        assert_eq!(look(0x2b984bdf).unwrap().label, Some("Enter"));
+        assert_eq!(look(0x10d63afb).unwrap().label, Some("Exit"));
+        assert_eq!(look(0x2b70907f).unwrap().label, Some("Check"));
+        assert_eq!(look(0x10de132d).unwrap().label, Some("Talk"));
         assert_eq!(look(0x8c25c90e), None); // ID_Ingame_Use: no label
     }
 }

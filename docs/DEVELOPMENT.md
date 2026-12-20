@@ -882,8 +882,8 @@ languages (the new row stays in English, as Achievements does). **Not checked:**
 - **Characters and items by name**: the name table holds pairs (hash, object), and the object's +4 is the same hash. Position = `*(object+0x1c)` + 0x38,
   health = `*(object+0x58)` + 0x14 (Tyrants: 132, 297, 264). Leon's direction = `*(P+0x48)` + 0x14 (4096 a turn, 0 is +z, 1024 is -x).
 - **Actions the prompt draws without a name**: `ID_Ingame_Enter`, `ID_Ingame_Exit` (the planes' doors),
-  `ID_Ingame_Check` (switches, 0x2b70907f) and `ID_Ingame_Talk`. Doors whose data says `ID_Ingame_Use` offer Open.
-- **The countdown** (chapters 8 and 9: vipplane, planecargo, planeexit) is drawn at the same place as the port's action prompt, which covers its middle. Not changed.
+  `ID_Ingame_Check` (switches, 0x2b70907f) and `ID_Ingame_Talk` (named since, next section). Doors whose data says `ID_Ingame_Use` offer Open.
+- **The countdown** (chapters 8 and 9: vipplane, planecargo, planeexit) is drawn at the same place as the port's action prompt, which covers its middle (moved since, next section).
 - Aiming on top of an item is refused: the game's Take comes first.
 
 **Checked** hidden, scripted. On Windows, the Mac and the Deck 49 checkpoints of the 11 chapters load and play, up to the
@@ -892,3 +892,21 @@ down to their last scene and achievement (their health lowered near the end), th
 first Tyrant also on the Mac and the Deck, the second on the Mac, the third on the Deck. On the Deck the second fight's countdown ran out
 (no bullets left): "You Are Dead", as it should. 60 fps in the levels and the fights.
 **Not checked:** playing from one end to the other by hand; `Talk` with the merchant on screen.
+
+## 2026-12-19: the countdown under the health bar, four more action names
+
+Layout A of the mock (`build/review-2026-12-14/mocks-timer-names`). `countdown.rs`; names in `interact.rs`.
+
+- **The count**: R = `*(0x238d80)`, of class 0x123c28 in the story; +0x40 the time left in ms (0x4b5bc starts it, 0x495a4 stops
+  it, 0x99cc8 counts and copies it to S+0xa0). `*(0x238d80)`+0x40 can be poked in any level to see it.
+- **Its drawing**: always six draws. The plate: three quads without texture, x 165-175, 175-305 and 305-315, y 236-272 (landscape points);
+  then minutes, seconds and hundredths in the big font inside it. Known by that place while the count runs, so the
+  rooms' names ("Cargo Hold"), written at the same spot, stay.
+- **Moved** to centre (441, 58) at 0.66 of its size with another projection matrix for those draws (`hud::Filter::Moved`). The game
+  clips every text and plate to its own box (`glScissor`): the clip is off meanwhile, or nothing shows.
+- Mercenary's clock is another one, at the top left: not touched.
+- **Names**: Enter and Exit (door, cell (0, 2)), Check (hand, (0, 0)), Talk (speech bubble, (5, 2), the cell the game draws).
+
+**Checked** hidden, scripted, on Windows, the Mac and the Deck: the count in the cargo hold (from its first frame, under F1 and back
+from the phone) and the V.I.P. plane, its red blinking and its last seconds, next to a prompt; the four names. The burning
+plane's 13 s count on the Mac only, started by hand (a poke).

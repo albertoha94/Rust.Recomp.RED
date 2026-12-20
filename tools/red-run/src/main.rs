@@ -53,6 +53,7 @@ mod notice;
 mod actions;
 mod controls;
 mod controls_art;
+mod countdown;
 mod credit;
 mod ctl;
 mod os;

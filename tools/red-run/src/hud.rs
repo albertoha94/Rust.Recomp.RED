@@ -136,6 +136,8 @@ pub enum Filter {
     Skip,
     /// Draw these triangles (GL_TRIANGLES, u16 indices) instead.
     Triangles(Vec<u16>),
+    /// Draw it with this projection matrix instead.
+    Moved([f32; 16]),
 }
 
 /// The draw's triangles as vertex index triples.
@@ -179,6 +181,26 @@ unsafe fn centre(idx: &[u32], rotation: f32, mvp: &mut dyn FnMut() -> ([f32; 16]
         return None;
     }
     Some(landscape(clip[0] / clip[3], clip[1] / clip[3], rotation))
+}
+
+/// The box the vertices `idx` cover, in landscape points: left, top, right,
+/// bottom.
+///
+/// # Safety
+/// As `filter`.
+pub unsafe fn bounds(idx: &[u32], rotation: f32, mv: &[f32; 16], pr: &[f32; 16]) -> Option<[f32; 4]> {
+    let vp = (*VERTS.lock().unwrap())?;
+    let mut b = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
+    for &i in idx {
+        let z = if vp.size > 2 { read(&vp, i, 2)? } else { 0.0 };
+        let clip = mul(pr, mul(mv, [read(&vp, i, 0)?, read(&vp, i, 1)?, z, 1.0]));
+        if clip[3] <= 0.0 {
+            return None;
+        }
+        let (x, y) = landscape(clip[0] / clip[3], clip[1] / clip[3], rotation);
+        b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
+    }
+    (!idx.is_empty()).then_some(b)
 }
 
 /// Column-major matrix times a point.

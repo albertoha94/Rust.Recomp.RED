@@ -23,7 +23,7 @@ Day-by-day details: `DEVELOPMENT.md`.
   of the user's save.
 
 - **Every chapter was loaded and tried by script** on 2026-12-19, with all cutscenes and the three Tyrant fights (last section
-  of `DEVELOPMENT.md`). Open: the countdown is covered by the action prompt; Enter, Exit, Check and Talk have no name in it.
+  of `DEVELOPMENT.md`). The countdown is under the health bar, clear of the action prompt, which also names Enter, Exit, Check and Talk.
 
 Not checked yet: the story played from start to end by hand, real PS5 / Switch controllers, the Steam Deck's controls by hand
 and in Gaming Mode, a real controller on a Mac (wired Xbox ones are

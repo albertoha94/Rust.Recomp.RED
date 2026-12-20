@@ -27,6 +27,8 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
   confirms there. Enter and Space confirm everywhere.
 - **Title credit** (the user, 2026-12-18): "Recomp by albertoha94" over the game's two lines, in their font and colour, there
   and fading with them (`credit.rs`).
+- **Countdown under the health bar** (mock approved by the user, 2026-12-19): the game's own timer at centre (441, 58), 0.66 of
+  its size, whether or not the interact prompt is up, so the two never overlap (`countdown.rs`).
 - **Scheme notice always top left** (2026-12-12): icon plate 4, 4, 44 x 30, message at 52, 4, on every screen, even
   where it covers a game icon for its 2.5 s. Never moved per screen (it would confuse).
 - **Controls picture (F1 / View): the game keeps running behind it** (2026-12-12), like the other ports; the mouse

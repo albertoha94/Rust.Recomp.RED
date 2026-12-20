@@ -1644,6 +1644,7 @@ pub fn call(h: &mut Host, c: &mut Cpu, name: &str) -> bool {
                 match hud_filter(g, a[0], &idx, rotation) {
                     crate::hud::Filter::Skip => {}
                     crate::hud::Filter::Triangles(t) => draw_triangles(g, &t),
+                    crate::hud::Filter::Moved(m) => with_projection(g, &m, |g| g.DrawArrays(a[0], int(1), int(2))),
                     crate::hud::Filter::Draw => {
                         let fog = clamp_fog(g);
                         g.DrawArrays(a[0], int(1), int(2));
@@ -1729,6 +1730,7 @@ pub fn call(h: &mut Host, c: &mut Cpu, name: &str) -> bool {
                 match filt {
                     crate::hud::Filter::Skip => {}
                     crate::hud::Filter::Triangles(t) => draw_triangles(g, &t),
+                    crate::hud::Filter::Moved(m) => with_projection(g, &m, |g| g.DrawElements(a[0], int(1), a[2], q)),
                     crate::hud::Filter::Draw => {
                         let fog = clamp_fog(g);
                         g.DrawElements(a[0], int(1), a[2], q);
@@ -1984,10 +1986,21 @@ unsafe fn first_colour(g: &mut dyn GLES, idx: &[u32]) -> [f32; 4] {
     c
 }
 
+/// The (modelview, projection) matrices now.
+unsafe fn matrices(g: &mut dyn GLES) -> ([f32; 16], [f32; 16]) {
+    let (mut mv, mut pr) = ([0f32; 16], [0f32; 16]);
+    g.GetFloatv(gles11::MODELVIEW_MATRIX, mv.as_mut_ptr());
+    g.GetFloatv(gles11::PROJECTION_MATRIX, pr.as_mut_ptr());
+    (mv, pr)
+}
+
 /// hud.rs's say on a draw of vertices `idx` with the texture bound now.
 unsafe fn hud_filter(g: &mut dyn GLES, mode: u32, idx: &[u32], rotation: f32) -> crate::hud::Filter {
     let mut tex = 0;
     g.GetIntegerv(gles11::TEXTURE_BINDING_2D, &mut tex);
+    if let Some(m) = crate::countdown::moved(tex != 0, idx, rotation, &mut || matrices(g)) {
+        return crate::hud::Filter::Moved(m);
+    }
     if tex == 0 {
         return crate::hud::Filter::Draw;
     }
@@ -1996,13 +2009,30 @@ unsafe fn hud_filter(g: &mut dyn GLES, mode: u32, idx: &[u32], rotation: f32) ->
         let colour = first_colour(g, idx);
         crate::credit::before(g, tex as u32, &crate::hud::points(idx), colour);
     }
-    let mut mvp = || {
-        let (mut mv, mut pr) = ([0f32; 16], [0f32; 16]);
-        g.GetFloatv(gles11::MODELVIEW_MATRIX, mv.as_mut_ptr());
-        g.GetFloatv(gles11::PROJECTION_MATRIX, pr.as_mut_ptr());
-        (mv, pr)
-    };
-    crate::hud::filter(tex as u32, mode, idx, rotation, &mut mvp)
+    crate::hud::filter(tex as u32, mode, idx, rotation, &mut || matrices(g))
+}
+
+/// Runs `draw` with another projection matrix and unclipped (the game clips
+/// each text and plate to its own box), and puts the game's back.
+unsafe fn with_projection(g: &mut dyn GLES, m: &[f32; 16], draw: impl FnOnce(&mut dyn GLES)) {
+    let mut mode = 0;
+    let mut pr = [0f32; 16];
+    g.GetIntegerv(gles11::MATRIX_MODE, &mut mode);
+    g.GetFloatv(gles11::PROJECTION_MATRIX, pr.as_mut_ptr());
+    g.MatrixMode(gles11::PROJECTION);
+    g.LoadMatrixf(m.as_ptr());
+    let clipped = g.IsEnabled(gles11::SCISSOR_TEST) != 0;
+    if clipped {
+        g.Disable(gles11::SCISSOR_TEST);
+    }
+    let fog = clamp_fog(g);
+    draw(g);
+    restore_fog(g, fog);
+    if clipped {
+        g.Enable(gles11::SCISSOR_TEST);
+    }
+    g.LoadMatrixf(pr.as_ptr());
+    g.MatrixMode(mode as u32);
 }
 
 /// Draws the kept triangles of a filtered draw (client-side indices).
