@@ -124,9 +124,9 @@ pub enum Ui {
     RoundRect([f32; 4], f32, [f32; 4], [f32; 4]),
     /// Filled circle: centre, radius, RGBA.
     Circle((f32, f32), f32, [f32; 4]),
-    /// Text in the game's menu font (font.rs): left end and vertical centre,
-    /// cell height in points, RGBA; with a soft dark shadow. Falls back to the
-    /// 5 x 7 font until the game's font is known.
+    /// Text in Arial bold (systext.rs): left end and vertical centre, cell
+    /// height in points, RGBA; with a soft dark shadow. Falls back to the
+    /// 5 x 7 font if the system has none.
     Label((f32, f32), String, f32, [f32; 4]),
     /// Filled polygon (any simple outline, either winding), RGBA at its top
     /// and at its bottom (a vertical gradient).

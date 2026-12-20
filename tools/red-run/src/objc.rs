@@ -1269,8 +1269,7 @@ fn native_imp(class: &str, meta: bool, s: &str) -> Option<NativeImp> {
             let t: String = s.trim().chars().take_while(|ch| ch.is_ascii_digit() || *ch == '-').collect();
             t.parse::<i32>().unwrap_or(0) as u32
         },
-        // A 64-bit return: low word in r0, high word in r1. GameKit peer IDs
-        // ("292328603") reach the game's C++ wrapper this way.
+        // A 64-bit return: low word in r0, high word in r1.
         ("NSString", false, "longLongValue") => |h, c, m| {
             let s = string_of(h, m.this).unwrap_or_default();
             let t = s.trim_start();
@@ -1302,8 +1301,7 @@ fn native_imp(class: &str, meta: bool, s: &str) -> Option<NativeImp> {
             Some(Obj::Array(a)) => a.len() as u32,
             _ => 0,
         },
-        // +array: an empty NSMutableArray (an NSArray too). The game's GKSession
-        // wrapper builds the peer list for sendData:toPeers: with it.
+        // +array: an empty NSMutableArray (an NSArray too).
         ("NSArray" | "NSMutableArray", true, "array") => |h, _, _| {
             crate::uikit::new_obj(h, "NSMutableArray", Obj::Array(Vec::new()))
         },

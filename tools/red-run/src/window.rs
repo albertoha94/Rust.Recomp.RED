@@ -45,15 +45,13 @@ pub enum Input {
     Focus(bool),
 }
 
-/// Local Match player number of this window (`--player=N`, default 1).
-pub static PLAYER: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-/// The only controller (index in connection order) that drives this window.
+/// The only controller (index in connection order) that drives the game.
 pub static ONLY_PAD: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
 /// No controller is opened: hidden test runs, so that the user's own pad
 /// doesn't play them (2026-12-14), unless `--controller=N` asks for one.
 pub static NO_PADS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-/// Start in a window instead of full screen (`--windowed`, test runs, Local
-/// Match). Alt+Enter switches between the two at any time.
+/// Start in a window instead of full screen (`--windowed`, test runs).
+/// Alt+Enter switches between the two at any time.
 pub static WINDOWED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 
 /// The window is never shown (`--hidden` / `RED_HIDDEN=1`, test runs in the
@@ -125,34 +123,26 @@ impl Window {
     }
 
     pub fn new(title: &str, w: u32, h: u32) -> Result<Window, String> {
-        // Controllers keep working while the window is in the background: with
-        // two windows on one computer (Local Match), each player's pad drives
-        // its own window whichever one has focus.
+        // Controllers keep working while the window is in the background.
         sdl3::hint::set("SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS", "1");
         let sdl = sdl3::init().map_err(|e| e.to_string())?;
         let video_ctx = sdl.video().map_err(|e| e.to_string())?;
         println!("SDL {} ({})", sdl3::version::version(), video_ctx.current_video_driver());
-        let player = PLAYER.get().copied().unwrap_or(1);
-        let title = if player > 1 { format!("{title} - PLAYER {player}") } else { title.to_string() };
-        // A split-screen child (split.rs) draws off screen for player 1's
-        // window: its own window stays hidden and small, and it opens no
-        // controllers (player 1 sends it its controller's events).
-        let child = false;
-        let mut builder = video_ctx.window(&title, if child { 64 } else { w }, if child { 64 } else { h });
+        let mut builder = video_ctx.window(title, w, h);
         builder.position_centered().opengl().high_pixel_density();
-        if child || hidden() {
+        if hidden() {
             builder.hidden();
         } else {
             builder.resizable();
         }
         let window = builder.build().map_err(|e| e.to_string())?;
         let events = sdl.event_pump().map_err(|e| e.to_string())?;
-        let controllers = if child || NO_PADS.get().copied().unwrap_or(false) { None } else { sdl.gamepad().ok() };
+        let controllers = if NO_PADS.get().copied().unwrap_or(false) { None } else { sdl.gamepad().ok() };
         let mut w = Window { _sdl: sdl, video_ctx, window, events, controllers, pads: Vec::new(), quit: false, alt_enter: None, relative: false, cursor: true, windowed_rect: None, steam_kbm: crate::steam_kbm::SteamKbm::new(), trackpad: Default::default(), opened: std::time::Instant::now() };
         // RED_HIDDEN_FULL: a hidden window at full screen's size, to check
         // the picture and the mouse without showing it.
         let full = if hidden() { std::env::var_os("RED_HIDDEN_FULL").is_some() } else { !WINDOWED.get().copied().unwrap_or(false) };
-        if !child && full {
+        if full {
             // Borderless, at the desktop's own resolution (no mode change).
             w.toggle_fullscreen();
         }
@@ -208,17 +198,11 @@ impl Window {
             None => true,
             Some(n) => pad_ids.iter().position(|&i| i == which) == Some(n),
         };
-        // Split-screen: each controller's events go to the player it belongs
-        // to (split.rs); the others' are sent to their copy of the game.
-        // The join screen takes the presses (releases still reach the game,
-        // so nothing held when it opened stays held).
-        let attached: Vec<u32> = self.pads.iter().filter(|p| p.1.connected()).map(|p| p.0).collect();
         // The controllers whose trackpads SDL reads (a Steam Deck's own; not
         // the one Steam puts in its place).
         let valve: Vec<u32> = self.pads.iter().filter(|p| p.1.connected() && p.1.vendor_id() == Some(crate::steam_kbm::VALVE)).map(|p| p.0).collect();
         let trackpads: Vec<u32> = self.pads.iter().filter(|p| valve.contains(&p.0) && p.1.touchpads_count() > 0).map(|p| p.0).collect();
         let pad = |which: u32, e: Input, out: &mut Vec<Input>| {
-            let _ = &attached;
             crate::trackpad::set_direct(trackpads.contains(&which));
             out.push(e);
         };
@@ -448,7 +432,6 @@ impl Window {
     }
 
     /// Where the picture is, in the units mouse events use (see `fit`).
-    /// Split-screen: player 1's own part of the window.
     pub fn picture(&self) -> (f32, f32, f32, f32) {
         let (w, h) = self.window.size();
         fit(w, h)

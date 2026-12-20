@@ -39,7 +39,6 @@ mod gles;
 mod hud;
 mod nsfile;
 mod objc;
-mod import;
 mod input;
 mod mcts;
 mod modal;
@@ -433,23 +432,13 @@ fn main() {
     // --home=DIR: the port's own Documents/Library/tmp (never a touchHLE save).
     let home: PathBuf = args.iter().find_map(|a| a.strip_prefix("--home=").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("build/home"));
     args.retain(|a| !a.starts_with("--home="));
-    // --import-save=DIR: copy a touchHLE save into that home first (import.rs).
-    let import_from: Option<PathBuf> = args.iter().find_map(|a| a.strip_prefix("--import-save=").map(PathBuf::from));
-    args.retain(|a| !a.starts_with("--import-save="));
-    // --player=N (Local Match, one window per player): player N's own save
-    // folder (build/home_pN, first filled with a copy of player 1's save),
-    // "PLAYER N" in the window title, and controller N only.
-    // --controller=N: only controller N (1 = the first connected) drives this
-    // window; 0 = all of them. --gk-peer=HOST: also look for Local Match
-    // players at HOST (gamekit.rs).
-    let player: u32 = args.iter().find_map(|a| a.strip_prefix("--player=")?.parse().ok()).unwrap_or(1).max(1);
-    let player_given = args.iter().any(|a| a.starts_with("--player="));
+    // --controller=N: only controller N (1 = the first connected) drives the
+    // game; 0 = all of them.
     let controller: Option<u32> = args.iter().find_map(|a| a.strip_prefix("--controller=")?.parse().ok());
-    args.retain(|a| !a.starts_with("--player=") && !a.starts_with("--controller=") && !a.starts_with("--gk-peer="));
-    let _ = window::PLAYER.set(player);
+    args.retain(|a| !a.starts_with("--controller="));
     // --windowed: start in a window (default: full screen). Test runs
-    // (--frames) and Local Match windows always start windowed.
-    let _ = window::WINDOWED.set(args.iter().any(|a| a == "--windowed") || frames.is_some() || player_given);
+    // (--frames) always start windowed.
+    let _ = window::WINDOWED.set(args.iter().any(|a| a == "--windowed") || frames.is_some());
     args.retain(|a| a != "--windowed");
     // --hidden (or RED_HIDDEN=1): the window is never shown and never takes
     // the focus or the mouse (scripted test runs in the background).
@@ -461,14 +450,8 @@ fn main() {
         let _ = gfx::RENDER_SCALE.set(n.clamp(1, 8));
     }
     args.retain(|a| !a.starts_with("--scale="));
-    let _ = window::NO_PADS.set(window::hidden() && controller.is_none() && !player_given && !window::test_pad::wanted());
-    let _ = window::ONLY_PAD.set(match controller {
-        Some(0) => None,
-        Some(n) => Some(n as usize - 1),
-        // --player=N given: controller N (so two windows never share a pad).
-        None if player_given => Some(player as usize - 1),
-        None => None,
-    });
+    let _ = window::NO_PADS.set(window::hidden() && controller.is_none() && !window::test_pad::wanted());
+    let _ = window::ONLY_PAD.set(controller.filter(|&n| n > 0).map(|n| n as usize - 1));
     let scripted = args.iter().any(|a| ["--tap=", "--hold=", "--key=", "--control="].iter().any(|s| a.starts_with(s)));
     // --tap=F:x,y: tap at frame F, landscape game points (480 x 320).
     // --hold=F1-F2:x,y[>x2,y2]: finger down from F1 to F2 (optionally dragged).
@@ -559,27 +542,7 @@ fn main() {
     // Hooks and RED_TRACE_FN marks go into the game's coverage table (needs the game loaded).
     trace_setup();
     // The default home lives inside that build folder.
-    let default_home = home == PathBuf::from("build/home");
-    let home = match (default_home, player) {
-        (true, 1) => build.join("home"),
-        (true, n) => build.join(format!("home_p{n}")),
-        (false, _) => home,
-    };
-    // A new player's folder starts with a copy of player 1's save.
-    if default_home && player > 1 && import_from.is_none() && !home.join("Documents").exists() {
-        let first = build.join("home");
-        if first.join("Documents").exists() {
-            if let Err(e) = import::import_save(&first, &home) {
-                println!("player {player}: couldn't copy player 1's save: {e}");
-            }
-        }
-    }
-    if let Some(src) = &import_from {
-        if let Err(e) = import::import_save(src, &home) {
-            eprintln!("import: {e}");
-            std::process::exit(1);
-        }
-    }
+    let home = if home == PathBuf::from("build/home") { build.join("home") } else { home };
     let list = build.join("recomp/images.json");
     let images: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(&list).unwrap_or_else(|e| panic!("{}: {e} (run `red-analyze recompile` first)", list.display())))

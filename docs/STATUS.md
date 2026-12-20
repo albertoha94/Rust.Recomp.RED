@@ -4,7 +4,7 @@ Native PC port of **Resident Evil: Degeneration for iOS 1.03.00** by static reco
 on the player's PC from their own .ipa. Same architecture as `Rust.Recomp.ReVS` (see `HANDOFF-FROM-REVS.md`).
 Day-by-day details: `DEVELOPMENT.md`.
 
-## What works (2026-12-12)
+## What works (2026-12-20)
 
 - Boot → Airplay splash → attract demo (3D airport) → title menu → difficulty → story text → first cutscene →
   radio (Hunnigan) screens → **gameplay**, with the HUD, sound and music (AudioQueue).
@@ -218,8 +218,8 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
 1. **The intro movie plays** since 2026-12-18 (`movie.rs`, `mpeg4.rs`; it is the game's only movie). Its sound
    matches FFmpeg's, but nobody has listened to it in the game yet. Scripted runs that start a new game pass
    `--no-movies`, or their frame numbers move.
-2. **Play further**: the first level end to end, saving and loading (`Documents/`), the options / extras menus,
-   the phone menu. Each new area can hit a function the analyzer missed: the run stops with
+2. **The story by hand, start to end**: every chapter, scene and menu was loaded by script (2026-12-19), but nobody
+   has played it through. An area not seen yet can hit a function the analyzer missed: the run stops with
    `halt 2 at 0xADDR (lr ...)`. So far each such miss was a rule in `DEVELOPMENT.md` (mixed-mode factory
    functions, vtable pointers, setup instructions before a push): check the bytes there with a disassembler and
    extend the rule rather than adding the address.
@@ -232,11 +232,12 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
 4. ~~Random black screen~~ **fixed 2026-12-05**: the software-frame path (`present_pixels`) bound framebuffer
    0 and never put the game's FBO back; whether a software frame came after the game's one-time FBO bind was
    timing (it also explains the old "four stalls during loading → black" note).
-5. Ladders / climbing and other context moves: the game handles them by walking; not checked further.
+5. Ladders, windows, hatches and the other actions: on E / pad A with the centred prompt (`interact.rs`), each one named.
 6. The release path was checked end to end on 2026-12-18 (zip, `red-prepare`, two hidden starts): setup takes about
    20 s on the developer's PC. Setup itself upscales nothing: all 38 listed images are made at run time, so a
    background worker upscales them one at a time while playing (`esrgan::later`), for the next start.
-7. ReVS / RE4 leftovers not used by RE:D: `--player` / `--gk-peer` options. Harmless; remove when convenient.
+7. ReVS / RE4 leftovers: `--player`, `--gk-peer`, `--import-save` (it looked for another game's save) and the split-screen
+   stubs were removed on 2026-12-20. Left: `--fps` and its in-between frames, part of the frame loop, with no effect.
 8. 82 blob "functions" are not translated (NEON, coprocessor, `udf`): data decoded as code so far. If a run ever
    stops in one, look again.
 9. **Greyed menu entries (fixed 2026-12-13)**: read from the same fields the game's setup functions test, in
@@ -288,8 +289,8 @@ The designer's gaps of 2026-12-12 (`design/improvements-2026-12-12.md`) and how 
 | 2 | Alt+Tab did not pause | Fixed: focus loss in gameplay opens the phone |
 | 3 | Title: Back quit with no confirm; right click did nothing | Fixed: "Quit game?" dialog; right click = back |
 | 4 | Phone items past the two rows unreachable | Fixed 2026-12-14 (the game's own selection step) |
-| 5 | Screens with no table; cutscene / message skip unchecked | Settings, Language, About added; the rest open (issue 3) |
-| 6 | Mouse aim by speed | Fixed: by distance, the game's own angles; its options open (issue 10) |
+| 5 | Screens with no table; cutscene / message skip unchecked | Fixed: every screen has its table (issue 3) |
+| 6 | Mouse aim by speed | Fixed: by distance, the game's own angles; Invert and Mouse Speed since 2026-12-19 (issue 10) |
 | 7 | Controller layout off the cross-port decision | Fixed: knife LB toggle, slash RT, B nothing |
 | 8 | Repeat timings, drawn pointer, bar order | Fixed: 0.22 / 0.055 s, OS cursor only, rail order |
 | 9 | Xbox glyphs only | PS5, Switch, Deck prompts and pictures added (checked with `RED_DEVICE`; no real pad of those kinds tried) |

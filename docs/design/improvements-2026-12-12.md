@@ -173,7 +173,7 @@ Rule 11 (no touch buttons left on PC). Screens: gameplay.
 | P3-4 | **Shift + W A S D (rule 6):** check whether RE:D lets the player step while aiming; if not, note rule 6 as not applicable here. Also check for a quick turn. | S | dev | gameplay |
 | P3-5 | **Weapon keys 1-4** to equip weapons without the phone, if the equip call can be found. | L | dev | gameplay |
 | P3-6 | F11 as a second full-screen key; remember window / full screen between runs. | S | dev | window |
-| P3-7 | Remove the ReVS / RE4 leftovers (`font.rs`, `--player`, `--gk-peer`, split-screen stubs in `window.rs`). | S | dev | none |
+| P3-7 | **Done 2026-12-20.** Remove the ReVS / RE4 leftovers (`font.rs`, `--player`, `--gk-peer`, split-screen stubs in `window.rs`). | S | dev | none |
 
 ## Gaps to add to STATUS.md's known issues
 
