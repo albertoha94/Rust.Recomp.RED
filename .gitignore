@@ -17,3 +17,6 @@ target/
 /dist/
 /listing/
 /File/
+
+# Agents' git worktrees (Claude Code)
+.claude/worktrees/
