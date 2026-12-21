@@ -78,8 +78,8 @@ has the focus; losing the focus in gameplay opens the phone, the game's pause):
 | Security keypad: type, press the key in the box, clear, leave | 0-9 * # (also the numpad), E / Enter / Space, Backspace, Esc / right click | D-pad + A, A, X (Switch Y), B |
 | Memo: pages, close | Left / Right, Esc / Backspace / right click | D-pad / stick, B |
 | Chapter end and unlock notices: continue; Credits: skip | E / Enter / Space; Esc / Backspace / right click | A; B |
-| Phone (open and close); its pages | Tab; Q / E | Y, Start (Switch: X); LB / RB |
-| Controls picture (the game keeps running) | F1 (Esc closes) | View (B closes) |
+| Phone (open and close; the game's pause); its pages | Tab, Esc; Q / E | Y, Start (Switch: X); LB / RB |
+| Controls picture (the game keeps running) | F1 (Esc closes it; then a second Esc opens the phone) | View (B closes) |
 | (nothing) | | B |
 
 Keys win over the mouse, the mouse over the stick. **Mouse aim** writes the game's own angles: the yaw at

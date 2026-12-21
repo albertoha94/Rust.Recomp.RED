@@ -1080,3 +1080,20 @@ A player's log (v1.1.0, Windows, DualSense): `call to 0: lr=0xd3979 sp=0xf10ffe4
   virtual Xbox pad (A; phone Y, pages RB). No stop; the phone's Items page lists SHOTGUN under HANDGUN; `ui_select` still played;
   audio gaps 0. `cargo test -p red-run`: 108 passed. **Not checked:** the player's own save and timing (the stop itself was never
   reproduced here), sound by ear, the Mac and the Deck.
+
+## 2026-12-20: Esc opens the phone in gameplay
+
+The user's decision ("Yes, ESC opens it"): in gameplay Esc opens the phone, the game's pause, as Tab / Y / Start do.
+- `input.rs` `gameplay`: Esc taps the phone (30, 30) on its press (`pressed(s, "phone esc")`, once per press). When the
+  controls picture (F1) is up, that press closes the picture and opens nothing. B still only closes the picture; controllers
+  are unchanged. Gameplay here is `in_game` (no cutscene, radio, take screen, "You Are Dead", Results, merchant, keypad,
+  memo or message: they keep their own Esc). Held Esc does not close the phone it opened: the phone's screen makes the held
+  key stale (`presses_done`), as with Tab. Esc already closed the phone.
+- F1 keyboard picture: Esc is drawn again (RE4's Esc / Tab join) with Tab's line to "Phone" (`tools/controls-art/gen_red.py`,
+  no crossings; `controls_art.rs` regenerated: 6 shapes added). Docs: DESIGN-CONTROLS (table, and rule 6 no longer says RE:D
+  has no step / dodge), STATUS, README.
+- **Checked** hidden (`RED_HIDDEN_FULL=1`, new game, input log): a cutscene without the skip arrow ignores Esc and one with it
+  skips (0 phone lines before gameplay); Esc in play opens the Map page, Esc closes it; F1 then Esc closes only the picture;
+  Esc held 120 frames opens the phone once and nothing more; Tab opens and closes as before. Shots:
+  `build/review-2026-12-20/esc/`. `cargo test`: 110 passed. **Not checked:** Mercenary mode (same tap as Tab), the Mac and
+  the Deck (no code there differs).

@@ -179,7 +179,7 @@ def deck_picture(s):
 
 def keyboard_picture(s, k=0.9, oy=118.0):
     panel(s, 'Keyboard and mouse'); centred(s, 'kbd')
-    KEYS = {kk: v for kk, v in kbd2.KEYS.items() if kk not in ('Esc',)}
+    KEYS = dict(kbd2.KEYS)   # Esc opens the phone too (the user, 2026-12-20)
     KH = kbd2.KH; W = 194; ox = 238 - W * k / 2 - 26
     T = lambda p: (ox + p[0] * k, oy + p[1] * k)
     for name, (x, y, w) in KEYS.items():
@@ -205,7 +205,9 @@ def keyboard_picture(s, k=0.9, oy=118.0):
     lines.append({'name': 'MOVE', 'grp': 'MOVE', 'pts': [(xa, bus_y), (xd + 3, bus_y)]}); labels.append(('Move / aim', xd + 5, bus_y, 'l'))
     w = bot('W'); gy = T((0, 40.5))[1]; gx = T((51, 0))[0]
     lines.append({'name': 'MOVEW', 'grp': 'MOVE', 'pts': [w, (w[0], gy), (gx, gy), (gx, bus_y)], 'end': w})
-    tab = T((-0.5, 21 + 9)); xl = ox - 7
+    # Esc and Tab join one line to Phone (RE4's Esc / Tab join)
+    xl = ox - 7; esc = T((-0.5, 9)); tab = T((-0.5, 21 + 9)); xj = esc[0] - 4
+    lines.append({'name': 'ESC', 'grp': 'TAB', 'pts': [esc, (xj, esc[1]), (xj, tab[1])], 'end': esc})
     lines.append({'name': 'TAB', 'grp': 'TAB', 'pts': [tab, (xl, tab[1])], 'end': tab}); labels.append(('Phone', xl - 2, tab[1], 'r'))
     rmb = T((mx + mw + 0.5, my + 12)); lmb = T((mx + 7, my - 0.5)); mv = T((mx + mw / 2, my + mh + 0.5))
     xr = rmb[0] + 10; ly = kb_top - 10

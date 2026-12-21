@@ -84,7 +84,9 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
    Back becomes Quit through the "Quit game?" dialog (opens on No; B / Esc / Backspace / right click = No; a right
    click never opens it).
 5. **Actions rail:** only what works on the current screen, for the device used last (RE:D: the rail above).
-6. **Keyboard and mouse:** W A S D move, mouse aims and fires. (RE:D has no step / dodge while aiming.)
+6. **Keyboard and mouse:** W A S D move, mouse aims and fires. RE:D: Shift + A / D dodge and Shift + W / S step while
+   aiming, Shift + S turns around walking (table below). Esc opens the phone, the game's pause, in gameplay as Tab does
+   (the user, 2026-12-20).
 7. **Controller menus:** held D-pad / left stick repeats after 0.22 s, then every 0.055 s. The pointer is hidden
    when a screen opens with the controller and shows once the right stick moves it (420 points/s at full tilt, from
    the focused button's right end). The pointer takes the selection box only while it moves.
@@ -118,7 +120,7 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
 | Knife out / away (never slashes) | F | LB | L1 | L | L1 |
 | Reload | R | X | Square | Y (left) | X |
 | Interact (door, ladder, edge, window...; when the game shows its action icon, with the key / button beside it) | E | A | Cross | A | A |
-| Phone (open and close) | Tab | Y, Menu | Triangle, Options | X (top), Plus | Y, Menu |
+| Phone (open and close; the game's pause) | Tab, Esc (Esc closes the controls picture first when it is up) | Y, Menu | Triangle, Options | X (top), Plus | Y, Menu |
 | Phone pages | Q / E | LB / RB | L1 / R1 | L / R | L1 / R1 |
 | Phone close | Tab, Esc, right click | B, Y, Menu | Circle, Triangle, Options | B, X, Plus | B, Y |
 | Phone, Items / Log / Key Items: move | Up, Down, W, S, wheel, the small arrows | D-pad, left stick | the same | the same | the same |

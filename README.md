@@ -150,7 +150,7 @@ on. They can also be given after the AppImage, e.g. `./Rust.Recomp.RED-...AppIma
 | Knife out / away | F | LB |
 | Slash (knife out) | left mouse, Space | RT |
 | Reload | R | X (Switch: Y) |
-| Phone (map, items, log) | Tab | Y (Switch: X), Start |
+| Phone (map, items, log; pauses the game) | Tab, Esc | Y (Switch: X), Start |
 | Turn around | Shift + S, or S twice quickly | D-pad down |
 | Dodge left / right while aiming | Shift + A / D | D-pad left / right |
 | Step forward / back while aiming | Shift + W / S | D-pad up / down |

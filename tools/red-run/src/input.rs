@@ -19,8 +19,8 @@
 //! | Knife out; pressed again: put away (never slashes) | F | LB | the knife button (435, 272); away: the walk button |
 //! | Slash (knife out) | left mouse, Space | RT | the knife button |
 //! | Reload (the game's shake) | R | X (Switch: Y) | (none: player.rs) |
-//! | Phone (menu, map), open and close | Tab | Y (Switch: X), Start | the phone (30, 30) |
-//! | Controls picture | F1 (Esc, B close) | View | (port) |
+//! | Phone (menu, map; the game's pause), open and close | Tab, Esc | Y (Switch: X), Start | the phone (30, 30) |
+//! | Controls picture | F1 (Esc, B close; Esc then opens nothing) | View | (port) |
 //!
 //! B does nothing in gameplay.
 //!
@@ -37,7 +37,8 @@
 //! click / B quit; "Results" (results.rs) the same: Retry and Scores. Load
 //! Game's lists (menus.rs): Q / E, LB / RB jump five rows, the wheel and a
 //! drag scroll, a click chooses. The phone: Q / E (PageUp /
-//! PageDown, LB / RB) turn its pages; Tab / Y / Start close it like Esc / B;
+//! PageDown, LB / RB) turn its pages; Tab / Y / Start close it like Esc / B
+//! (Tab and Esc both open it in gameplay);
 //! Up / Down past the item list's ends scroll it. The port's own pointer
 //! (gfx.rs draws it) replaces the OS cursor: shown when the mouse or the right
 //! stick moves, hidden by keys and the controller's other buttons, never in
@@ -974,16 +975,27 @@ fn gameplay(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64, active: bool) 
     if reload_press(s, controls::shown()) {
         crate::player::reload();
     }
+    // The phone: Tab / Y / Start, and Esc (the user, 2026-12-20: "Yes, ESC
+    // opens it"). Esc closes the controls
+    // picture first when it is up; one press does one thing (held, it opens
+    // nothing more: the phone's screen makes it stale, menu `presses_done`).
+    let esc = pressed(s, "phone esc", down(s, &[K::Escape], &[]));
+    let esc_phone = esc && !controls::shown();
+    if esc && !esc_phone {
+        controls::hide();
+        log_input(|| format!("controls picture closed (Esc), frame {frame}"));
+    }
     let phone = down(s, &[K::Tab], &phone_buttons());
-    if pressed(s, "phone", phone) {
+    if pressed(s, "phone", phone) || esc_phone {
         tap(h, c, s, PHONE_BUTTON);
-        log_input(|| format!("phone, frame {frame}"));
+        log_input(|| format!("phone{}, frame {frame}", if esc_phone { " (Esc)" } else { "" }));
     }
     let help = down(s, &[K::F1], &[Button::Back]);
     if pressed(s, "help", help) {
         controls::toggle();
     }
-    if down(s, &[K::Escape], &[Button::B]) {
+    // B does nothing else in gameplay.
+    if down(s, &[], &[Button::B]) {
         controls::hide();
     }
 }
