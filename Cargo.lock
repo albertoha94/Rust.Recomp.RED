@@ -332,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "red-analyze"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "cpp_demangle",
  "goblin",
@@ -352,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "red-prepare"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "red-analyze",
  "serde_json",
@@ -360,7 +360,7 @@ dependencies = [
 
 [[package]]
 name = "red-run"
-version = "1.2.1"
+version = "1.2.2"
 dependencies = [
  "ab_glyph_rasterizer",
  "cc",
