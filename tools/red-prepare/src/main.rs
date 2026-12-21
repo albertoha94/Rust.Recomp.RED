@@ -428,8 +428,9 @@ mod tests {
 
     /// What the setup makes may have changed: if it has, set BUILD to the
     /// version being made (players' games are built again); then set the hash.
+    /// (1.1.0 added ipa.rs `read_root_file`, for red-run's icon: the same game, so BUILD stayed.)
     #[test]
     fn build_follows_its_sources() {
-        assert_eq!((BUILD, format!("{:#x}", sources_hash())), ("red-prepare 1.0.0", "0x49145a33345b5b58".into()));
+        assert_eq!((BUILD, format!("{:#x}", sources_hash())), ("red-prepare 1.0.0", "0xd62c635bdc40bdd9".into()));
     }
 }
