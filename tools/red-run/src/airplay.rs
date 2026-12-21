@@ -25,8 +25,19 @@ pub const STACK_SWITCH_IS_SWAP_DISABLED: u32 = 0x290ec;
 /// then the function runs with r0-r3 as given.
 pub const STACK_SWITCH_CALL: u32 = 0x291ac;
 
-pub fn hooks() -> [u32; 3] {
-    [STACK_SWITCH_IS_ENABLED, STACK_SWITCH_IS_SWAP_DISABLED, STACK_SWITCH_CALL]
+/// The game's import thunk for `s3eDeviceYield`.
+const DEVICE_YIELD_THUNK: u32 = 0x132c58;
+/// The return address of the `s3eDeviceYield(0)` in the game's play-and-wait
+/// loop (0xef7cc: play a sound, spin until it has ended or
+/// `maxPlaySoundWaitTime`, 5000 ms, has passed; Continue on the title plays
+/// "zombiemoan" through it). On the iPhone the sound mixer runs on its own
+/// audio thread meanwhile; here it runs from the main run loop, which gets no
+/// turn while the game thread spins, so the sound never ended and every
+/// Continue waited the full 5 s. Yielding there lets the run loop mix it.
+const PLAY_WAIT_YIELD_LR: u32 = 0xef839;
+
+pub fn hooks() -> [u32; 4] {
+    [STACK_SWITCH_IS_ENABLED, STACK_SWITCH_IS_SWAP_DISABLED, STACK_SWITCH_CALL, DEVICE_YIELD_THUNK]
 }
 
 /// Some(r) to answer for the game function at `addr` (1 = skip it, its result
@@ -49,6 +60,12 @@ pub fn on_enter(h: &mut Host, c: &mut Cpu, addr: u32) -> Option<i32> {
             c.r[2] = 0;
             c.r[3] = 0;
             Some(1)
+        }
+        DEVICE_YIELD_THUNK => {
+            if c.r[14] == PLAY_WAIT_YIELD_LR {
+                crate::threads::yield_now(h);
+            }
+            None
         }
         STACK_SWITCH_IS_ENABLED => {
             c.r[0] = 0;

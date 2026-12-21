@@ -996,3 +996,27 @@ frames), position = Leon's matrix `*(0x237d0c)` +0xac/+0xb0/+0xb4, the pad's out
   (turn 233 -> 474, pitch 72 -> 136 per 8 frames), and the controller's slow aim tops out at 45 of the 63 points
   (`AIM_WEAK_MAX` = 45/63), the old full speed, so it doubled too. The mouse sets the aim angles itself and is unchanged.
   The user played it: "Aim speed feels good now."
+
+## 2026-12-20: why Continue took ~9 s (and 5 s of it was a port bug)
+
+Continue on the title, timed hidden from the key press to "into gameplay" (copy of `build/home`): **8.9 s before, 4.9 s after**.
+At exit the port printed two hitches: 5175 ms and 1818 ms. Profiled with a temporary 1 ms sampler (main thread stack walk with
+`RtlVirtualUnwind`, named with the linker map; removed again) and per-frame OS call counts.
+
+- **The 5.2 s frame: a sound wait that never ended.** Continue (title item 0, `0xaf0da`) hashes "zombiemoan" and calls `0xef894`
+  -> `0xef7cc`: play the sound, then spin `while (voice playing && elapsed < maxPlaySoundWaitTime)` with `s3eDeviceYield(0)`
+  (thunk `0x132c58`, called from `0xef834`, lr `0xef839`) and `s3eTimerGetMs` (gettimeofday) in the loop; the setting's
+  default is "5000" (strings at `0xef868` / `0xef880`). The game's mixer (`CAudioMixer::GenerateAudio`, run by the RemoteIO
+  callback) runs on iOS on its own audio thread; in the port only the main run loop's `audio::pump` runs it, and the game thread
+  spinning in a fibre never gives the main loop a turn. So the moan never advanced and every Continue waited the full 5000 ms:
+  10.1 M gettimeofday calls and 51 M indirect calls in that one frame, music and effects silent meanwhile.
+  Fix (`airplay.rs`): hook the thunk `0x132c58`; when called from `0xef839`, `threads::yield_now` first, so the run loop mixes
+  the sound. The wait now ends when the moan ends (frame 5175 -> 1177 ms, about 1 s of it the moan itself, as on the iPhone).
+  `0xef7cc` has two more callers (`0xfb97a`, `0xfb9de`), covered by the same hook; which screens they serve was not checked.
+- **The 1.8 s frame: real loading, LZMA in recompiled code.** 11.5 MB read; 97% of the samples under `LzmaDec_DecodeReal`
+  (`0x220fe4`, called from `LzmaDec_DecodeToDic` / `DecodeToBuf` `0x222ba0` / `0x222ca4`) and its helpers around `0x220000`;
+  only 110 k OS calls (51 k `__udivsi3` from `s3eFileRead`, 44 k memcpy, 11.6 k read). Not a port bug. A native LZMA decoder
+  in place of the recompiled one would likely cut it to a few hundred ms (not done). The audio output still runs dry in it.
+- The rest of the 5 s wait's cost was the port's own OS-call path (`call_host` clones the name and updates a HashMap per call,
+  `wall_clock` calls `SystemTime::now`) and `rc_call`'s binary search for indirect calls: ~40% and ~40% of the samples. Only
+  matters in loops that make millions of calls.
