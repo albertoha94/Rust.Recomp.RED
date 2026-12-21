@@ -6,8 +6,8 @@
 //! 0xae32c / 0xae468) picks a gesture by the first move of the finger:
 //! walking, `spinGesture` (straight down, within MinDP 0xe8e/4096, about 25
 //! degrees); every move after it must point the same way, else the gesture
-//! is dropped for that touch. Lifted with more than MinLength (35 points of
-//! the pad's 45) in all, it sends player action 12 with 0xbfe08(0, 12) to
+//! is dropped for that touch. Lifted with more than MinLength (35 points;
+//! the pad reaches 64) in all, it sends player action 12 with 0xbfe08(0, 12) to
 //! the key binder's target and the tutorial; the walking state (0xe4b00)
 //! turns (0xe5ddc). Weapon up, the gestures are quick steps (actions 11-14,
 //! forward / back / left / right). The game has no time limit on the slide.
@@ -42,9 +42,10 @@ pub const FLICK_TIME: f64 = 0.2;
 /// The gesture's MinDP (0xe8e / 4096): the cosine of the widest angle from
 /// straight back.
 pub const MIN_DP: f32 = 0xe8e as f32 / 4096.0;
-/// The gesture's MinLength (35 of the pad's 45 points), as a stick tilt
-/// (input.rs: the virtual stick is at full radius from 0.75, nothing under
-/// 0.25).
+/// The gesture's MinLength (35 points) as a stick tilt on the 45-point
+/// virtual pad this was tuned on (input.rs: full radius from 0.75, nothing
+/// under 0.25). Walking uses 63 points since 2026-12-20; the port makes the
+/// turn itself, so the tilt was kept.
 pub const FLICK_TILT: f32 = 0.25 + 0.5 * 35.0 / 45.0;
 
 /// Presses of the back key or button: two within DOUBLE_TAP turn.

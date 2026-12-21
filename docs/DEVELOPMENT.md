@@ -959,3 +959,40 @@ is written as the game's play call is made).
 - First normal start on Windows: `<home>/red.ico` (one 256 x 256 PNG), then a Desktop and Start menu > Programs shortcut "Resident Evil
   Degeneration (Rust.Recomp.RED)" through PowerShell's WScript.Shell (values passed in the environment), marker `<home>/shortcut.txt`.
   Not for `--frames` / `--screenshot` / scripted / hidden runs, `--no-shortcut`, or RECOMPLAUNCHER=1. The user checked both by hand.
+
+## 2026-12-20: the control pad's geometry (issue #2: D drifted, slow diagonals, slow turn)
+
+Measured in hidden runs from a copy of `build/play-home` (Continue): yaw `*(*(P+0x48)+0x14)` (4096 a turn, unwrapped every few
+frames), position = Leon's matrix `*(0x237d0c)` +0xac/+0xb0/+0xb4, the pad's output (two int16 at `CAnalogueTouchPad` 0x406b6988
++0x64; rect (10, 182, 128, 128) at +0x40). Holds of 60 frames unless noted; yaw varies about 5% between runs.
+
+| | before (centre 247, radius 45, diagonals 0.71) | after |
+|---|---|---|
+| D | +790 and a slide back of ~410 units, pad (2047, 47) | +940, no slide, pad (2048, 0) |
+| A | -840, no slide | -1000 |
+| S (40 frames) | turned -40 on the way, pad (-47, 2047) | 0, pad (0, 2048) |
+| W / W+D / W+A speed | 16.3 / 7.8 / 7.7 units a frame (diagonals walked) | 16.0 / 16.5 / 16.6 (run) |
+| controller stick right / half right | +775 with a slide / +521 with a slide | +941 / +636, no slide |
+| controller diagonal speed | 7.7 | 16.3 |
+| aiming D (keys / LT + stick / knife) | 243 / 231 / 228 | 226 / 240 / 220 (unchanged on purpose) |
+| controller slow aim (LT, stick 0.6 / 0.5) | 60 / 0 | 60 / 0 |
+
+- **Centre 246**: the game's own (pad +0x68). 247 put D's finger 1 point "back".
+- **Whole points** (`touch::finger_at`): even at 246, S and the right-hand diagonals read 1 point sideways. Landscape point -> window
+  -> portrait leaves float noise (73 -> 72.99998) and the game cuts touches to whole numbers. Port touches are now rounded to whole
+  portrait points; all eight key directions then read exact (±2048 / ±1448), in the 960 x 640 window and at full-screen size
+  (`RED_HIDDEN_FULL=1`).
+- **Diagonals at 1.0 per axis**: the game's round clamp brings them to 45 per axis; at 0.71 x 45 = 32 they walked.
+- **Radius 63 walking, 45 aiming**: the output word is full from 32 points (64 per point), but the game's turn speed keeps growing
+  with the distance. Sweep (yaw per 60 frames): walking 553 / 600 / 700 / 776 / 848 / 958 at 20 / 30 / 38 / 45 / 50 / 63 points;
+  aiming 0 / 60 / 120 / 181 / 233 / 358 / 474 at 20 / 25 / 34 / 42 / 45 / 55 / 63; aim pitch 28 / 72 / 136 per 8 frames at 38 / 45 /
+  63. So the aim speed follows the distance, not a weak / strong switch: 63 would double the full aim speed and make the slow aim
+  (AIM_WEAK_MAX, 38 points) 70% of it instead of half. Aiming and the knife keep 45.
+- Walking straight forward runs from about 30 points (25: walk, 6.7 a frame); radius 45 or 63 gives the same 16 a frame.
+- Unchanged, checked: S twice and Shift+S still turn round (yaw 2048), S held does not; Shift+W/A/S/D while aiming step (yaw 0,
+  200-650 units); the timed circles don't use the pad.
+- Not taken: the issue's 4th change (adding yaw while a diagonal is held), the user's choice.
+- **Aim speed doubled (user's request after playing, 2026-12-20):** aiming and the knife now push the pad to 63 points as well
+  (turn 233 -> 474, pitch 72 -> 136 per 8 frames), and the controller's slow aim tops out at 45 of the 63 points
+  (`AIM_WEAK_MAX` = 45/63), the old full speed, so it doubled too. The mouse sets the aim angles itself and is unchanged.
+  The user played it: "Aim speed feels good now."

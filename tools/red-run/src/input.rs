@@ -13,7 +13,7 @@
 //!
 //! | Action | Keyboard / mouse | Controller | Touches |
 //! |---|---|---|---|
-//! | Move / turn (aim while aiming) | W A S D, arrows | left stick | the control pad, centre (73, 247) |
+//! | Move / turn (aim while aiming) | W A S D, arrows | left stick | the control pad, centre (73, 246) |
 //! | Aim (hold); the mouse aims | right mouse | LT | the crosshair (435, 192); released: the walk button (435, 112) |
 //! | Fire | left mouse while aiming, Space | RT | holds the crosshair (435, 192) |
 //! | Knife out; pressed again: put away (never slashes) | F | LB | the knife button (435, 272); away: the walk button |
@@ -89,16 +89,26 @@ const WALK_BUTTON: (f32, f32) = (435.0, 112.0);
 const KNIFE_BUTTON: (f32, f32) = (435.0, 272.0);
 const PHONE_BUTTON: (f32, f32) = (30.0, 30.0);
 /// Virtual stick centre (landscape points) and the game's clamp radius.
-const STICK_CENTRE: (f32, f32) = (73.0, 247.0);
-const STICK_RADIUS: f32 = 45.0;
+// Centre: the game's own (CAnalogueTouchPad +0x68 = 73, 246); 247 added a
+// little "back" to D only (issue #2). The pad's output word (+0x64) is full
+// from 32 points, but the turn speed grows with the distance up to the
+// game's 64-point clamp (measured 2026-12-20, yaw per 60 frames: walking 776
+// at 45, 958 at 63; aiming 233 at 45, 474 at 63). Walking: radius 63.
+// Aiming and the knife: 63 too since 2026-12-20 (the user found the aim slow
+// at 45 and asked for double: 233 -> 474, pitch 72 -> 136 per 8 frames).
+// The mouse sets the aim angles itself (aim.rs) and doesn't use this.
+const STICK_CENTRE: (f32, f32) = (73.0, 246.0);
+const STICK_RADIUS: f32 = 63.0;
+const AIM_STICK_RADIUS: f32 = 63.0;
 /// Below this the controller stick counts as centred.
 const DEAD_ZONE: f32 = 0.25;
 /// Stick tilt from which the virtual stick is at full tilt.
 const FULL_TILT: f32 = 0.75;
 /// While aiming, an axis under this much tilt counts as 0.
 const AXIAL_DEAD: f32 = 0.3;
-/// While aiming, the most a partly tilted axis gives (a slow turn).
-const AIM_WEAK_MAX: f32 = 0.85;
+/// While aiming, the most a partly tilted axis gives (a slow turn): 45 of
+/// the 63 points, the old full aim speed, so the slow aim doubled too.
+const AIM_WEAK_MAX: f32 = 45.0 / 63.0;
 /// Menu direction repeat: first after NAV_DELAY, then every NAV_REPEAT.
 const NAV_DELAY: f64 = 0.22;
 const NAV_REPEAT: f64 = 0.055;
@@ -606,10 +616,10 @@ fn direction(s: &mut State, aiming: bool, now: f64) -> (f32, f32) {
     let y = on(K::S, K::Down) as i32 - on(K::W, K::Up) as i32;
     let mouse = s.aim.tilt(now);
     if x != 0 || y != 0 {
-        // Keys: right on the axes at full radius (strong), diagonals too.
-        let l = ((x * x + y * y) as f32).sqrt();
-        let k = if aiming { 1.0 } else { 1.0 / l };
-        return (x as f32 * k, y as f32 * k);
+        // Keys: each held axis at full radius, diagonals too (the game's
+        // round clamp limits the total). Shrinking a diagonal to 0.71 per
+        // axis put its forward part under the run speed (issue #2).
+        return (x as f32, y as f32);
     }
     if aiming {
         if let Some(t) = mouse {
@@ -782,9 +792,11 @@ fn gameplay(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64, active: bool) 
             s.freed = Some((now, (w as f32 / 2.0, hh as f32 / 2.0)));
         }
     }
-    let (dx, dy) = if active { direction(s, s.aim_held || s.knife_up || aiming, now) } else { (0.0, 0.0) };
+    let aim_pad = s.aim_held || s.knife_up || aiming;
+    let (dx, dy) = if active { direction(s, aim_pad, now) } else { (0.0, 0.0) };
     let moving = dx != 0.0 || dy != 0.0;
-    let at = (STICK_CENTRE.0 + dx * STICK_RADIUS, STICK_CENTRE.1 + dy * STICK_RADIUS);
+    let r = if aim_pad { AIM_STICK_RADIUS } else { STICK_RADIUS };
+    let at = (STICK_CENTRE.0 + dx * r, STICK_CENTRE.1 + dy * r);
     // The finger goes down at the centre first (the game takes the first
     // point as the press), then moves.
     if moving && !touch::is_down(h, STICK) {

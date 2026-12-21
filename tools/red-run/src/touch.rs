@@ -219,8 +219,13 @@ pub fn finger(h: &mut Host, c: &mut Cpu, id: usize, phase: u32, pt: (f32, f32)) 
 /// A finger event at a landscape game point (480 x 320, as the player sees it).
 pub fn finger_at(h: &mut Host, c: &mut Cpu, id: usize, phase: u32, x: f32, y: f32) {
     let Some((wx, wy)) = landscape_to_window(h, x, y) else { return };
-    let Some(pt) = to_screen(h, wx, wy) else { return };
-    finger(h, c, id, phase, pt);
+    let Some((sx, sy)) = to_screen(h, wx, wy) else { return };
+    // Whole points: the round trip through the window leaves float noise
+    // (73 came back as 72.99998), and the game cuts its touch points to
+    // whole numbers, so a point could land one off: the control pad then
+    // read a little sideways (S turned, the right diagonals were uneven;
+    // measured 2026-12-20, issue #2).
+    finger(h, c, id, phase, (sx.round(), sy.round()));
 }
 
 /// One mouse event (left button = finger 0) in window coordinates.
