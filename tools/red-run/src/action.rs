@@ -9,11 +9,11 @@
 //! `ID_Ingame_ShakeOff` (a grab), `ID_Ingame_Kick`, or asks the object in
 //! reach (virtual +0x60), else `ID_Ingame_Use`. The port asks the same
 //! question on the game thread at the entry of the sound manager's per-step
-//! update (0xa5428), while `gamestate::action` is up.
+//! update (`sound::UPDATE`), while `gamestate::action` is up.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
-const UPDATE: u32 = 0xa5428;
+use crate::sound::UPDATE;
 const QUERY: u32 = 0xfd418;
 const PLAYER_HOLDER: u32 = 0x238d20;
 

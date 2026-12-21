@@ -30,8 +30,7 @@ Day-by-day details: `DEVELOPMENT.md`.
   taskbar, with Desktop / Start menu shortcuts on Windows. Checked by the user on Windows.
 
 - **2026-12-21:** a Recomp settings page in Options, at the title and in the phone (full screen, graphics, sharpness, laser
-  color, overall volume), kept in `settings.json`; Esc opens the phone; levels load about twice as fast; the stop on taking the
-  shotgun fixed. Tried by the user on Windows; checked in hidden runs on the Mac and the Deck.
+  color, overall volume), kept in `settings.json`; Esc opens the phone; levels load about twice as fast. Tried by the user on Windows; checked in hidden runs on the Mac and the Deck.
 
 Not checked yet: the story played from start to end by hand, real PS5 / Switch controllers, the Steam Deck's controls by hand
 and in Gaming Mode, a real controller on a Mac (wired Xbox ones are
@@ -292,9 +291,11 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
     (`achievements_ui.rs`): a popup at the bottom centre, a row in Extras and the page of 36.
 16. **Full screen** is a borderless window one pixel taller than the display (2026-12-14, RE4's fix: recorders
     lose a window of exactly the display's size). Recording itself has to be tried by the user.
-17. ~~The game stopped on taking the shotgun~~ **fixed 2026-12-20** (a player's log, v1.1.0: `call to 0, lr 0xd3979`): the
+17. ~~The game stopped on taking the shotgun~~ (a player's log, v1.1.0: `call to 0, lr 0xd3979`): the
     port's menu sounds were started inside the game's walk over its playing sounds; now at the sound manager's update
-    (`DEVELOPMENT.md`, 2026-12-20). The stop itself was never reproduced here; the player should try again.
+    (2026-12-20). **That was not enough: 1.2.1 still stopped**, at the door after the shotgun (the end of chapter 2) and at the end of
+    chapter 5, every time. E / A itself ran inside the same walk. **Fixed 2026-12-21**, reproduced before and gone after
+    (`DEVELOPMENT.md`, last section). In 1.2.1 and before.
 
 The designer's gaps of 2026-12-12 (`design/improvements-2026-12-12.md`) and how they stand:
 

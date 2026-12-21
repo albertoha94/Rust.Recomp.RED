@@ -34,12 +34,12 @@
 //! went. Within NEAR of an item the port lets any facing do, unless another
 //! kind of object (a door, a ladder) is in reach too.
 
+/// The game thread, once a step, before the game walks its playing sounds: E
+/// may stop them (sound.rs).
+use crate::sound::UPDATE;
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
-/// The sound manager's per-step update (sound.rs): the game thread, every
-/// step.
-const UPDATE: u32 = 0xa5428;
 const HOLDER: u32 = 0x238d20;
 /// In play (not dying, not in a scripted move): the first check of 0xe31b4.
 const CAN_ACT: u32 = 0xfd1fc;

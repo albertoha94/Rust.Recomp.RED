@@ -18,12 +18,16 @@
 //! and calls slot 19 of "object" 1: a call to 0 at lr 0xd3979, the game ends.
 //! 0xa509a runs once a step (from 0x77158, and 0x9956e / 0x99578 in the menus)
 //! before any component walks its list, as the game's own menu sounds do.
+//!
+//! The same goes for all the port does to the game there (player.rs, action.rs,
+//! phone.rs, on 0xa5428 until 2026-12-21): E at the door that ends chapter 2
+//! or 5 stops the music at once, and the game ended the same way, every time.
 
 use std::sync::Mutex;
 
 /// `CIwSoundManager` per-step update (manager, game thread, every step from
 /// the title on): calls each component's update (vtable +0x34).
-const UPDATE: u32 = 0xa509a;
+pub const UPDATE: u32 = 0xa509a;
 /// Play a sound by name hash: (manager, hash, 0, 0).
 const PLAY: u32 = 0xa5160;
 /// The sound manager pointer.

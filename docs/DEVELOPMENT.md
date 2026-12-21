@@ -245,8 +245,8 @@ ui_highlight (moved) and ui_dud (can't move) for every list; the title and Optio
 0x206c741f. ui_select and ui_back are used by in-game menus (0xd253c, 0xdc548). A title tap plays nothing (its
 buttons have no sound), which is why the first coverage diffs found no sound call.
 
-`sound.rs` queues a name and plays it on the game thread at the entry of 0xa5428 (the sound manager's per-step
-update, every step from the title on), through `guest_call`, as the game's own call does. Checked (hidden runs,
+`sound.rs` queues a name and plays it on the game thread at the entry of 0xa509a (the sound manager's per-step
+update, every step from the title on; 0xa5428 until 2026-12-20, wrongly), through `guest_call`, as the game's own call does. Checked (hidden runs,
 `RED_TRACE_FN=0xa5160,0xa50ea`): every port move called 0xa5160 with 0x17817eba and 0xa50ea got sound object
 0x40682658; Up at the top: ui_dud (0x40682730); quit dialog Left / Right: ui_highlight; No: ui_back
 (0x406826e8); Yes: ui_select (0x406826a0), then the window closed after the fade.
@@ -264,7 +264,7 @@ door, ladder, hatch, window and grab; 0xcb910 then takes its other path, 0xfd418
 The icons are separate HUD elements, each tagged with an id at +0x14; 0xda928 (one call per element per step)
 asks 0xfd418 and shows the element whose tag matches. The id is the djb2 hash of a text id: 0xfd418 itself
 returns ID_Ingame_ShakeOff (grab), ID_Ingame_Kick, ID_Ingame_Use or asks the object in reach (virtual +0x60).
-`action.rs` makes the same call on the game thread at the entry of 0xa5428 (per-step sound update; scratch
+`action.rs` makes the same call on the game thread at the entry of 0xa509a (per-step sound update, 0xa5428 until 2026-12-21; scratch
 words below sp, the fifth argument at [sp]) while `gamestate::action` is up. Logged ids (RED_INPUTLOG "action
 id"): door 0x10db9433 ID_Ingame_Open, ladder 0xd37915cd ID_Ingame_ClimbUp, hatch 0x76c0b0f5 ID_Ingame_JumpDown,
 window 0x1ec0c9be ID_Ingame_JumpThrough, a pickup 0x10de1306 ID_Ingame_Take, grab 0xc0043f28 ID_Ingame_ShakeOff
@@ -1050,6 +1050,8 @@ calls for the Continue load (~120 bytes each on average), 28 MB out of ~11.5 MB 
 
 ## 2026-12-20: the game stopped on taking the shotgun (a player's report)
 
+**Not the whole cause: 1.2.1 still stopped, at the door after the shotgun. See 2026-12-21, the last section.**
+
 A player's log (v1.1.0, Windows, DualSense): `call to 0: lr=0xd3979 sp=0xf10ffe48 r0=0x1 r1=0x404a0f90 ... r4=0x404a0f90`, then
 `thread 2 stopped: halt 2 at 0x0`, right after he took the shotgun (planeexit, chapter 2, after the dying soldier's scene).
 
@@ -1133,3 +1135,33 @@ and the page's drawing, `input.rs` `recomp_page` its input, `laser.rs` the laser
   beam's colour, no `halt`; Continue 4.4 -> 3.5 s and 5.9 -> 4.4 s with the native LZMA decoder, 0 differences. **Not checked:**
   RecompLauncher itself, the dot's colour on the Mac and the Deck (none showed on the wall aimed at, as on Windows), the full screen switch on
   both, the Deck's real Gaming Mode and touch.
+
+## 2026-12-21: the game stopped at the doors that end chapters 2 and 5
+
+Players of 1.0.0 to 1.1.1 (RecompLauncher's reports) wrote that the game crashed on going through the door after the shotgun. The
+2026-12-20 test had ended at Take. With E or A pressed on that door (planeexit, `EndOfChapter2`, at (29200, 0, -1200)), hidden runs
+stopped every time: 1.1.1 7 of 7, 1.2.1 8 of 8, with the shotgun or without it. Chapter 5's end door (security,
+`SecurityToDutyfree`) did the same on both. Always `call to 0: lr=0xd3979`, `halt 2 at 0x0`, the registers of the player's log.
+
+- **Cause, in the port:** `0xa5428` is called for each playing sound, inside the game's walk of them (`0xd395e`; 2026-12-20). That fix
+  moved only `sound.rs`; `player.rs`, `action.rs` and `phone.rs` still ran there, and `player.rs` does the E / A action
+  (`0xe53c4`). These two doors end the chapter straight from the action, which stops the music: the entry being walked
+  (`0xd3778`, lr `0xd39a7`) goes to the free list and the walk follows it. The other chapters end after a scene, a message or a
+  radio call, not in the action itself (read in the level scripts).
+- **Fix:** all of them use `sound::UPDATE`, `0xa509a`. Never call game code from a hook inside a walk: look at the hooked
+  function's caller first. `0xa509a` ran exactly once a frame on every screen (play and every phone page; its menu callers
+  `0x9956e` / `0x99578` never fired). `0xa5428` had too, with one or two sounds playing, so the step counts (`player.rs` `STEP`,
+  `phone.rs` `STILL`) are unchanged.
+- **Checked** in hidden runs (scripts and logs in `temp/shotgun-door/`). Chapter 2's door, from the save before the soldier, through
+  the results into the infirmary: Windows 4 of 4 (plain, scene not skipped, virtual Xbox pad, E mashed), the Mac 3 of 3 and the Deck
+  3 of 3 (keyboard, E mashed, a virtual Xbox / Deck pad). Chapter 5's end door on Windows (into Duty Free). Against 1.2.1 on Windows,
+  the same: reload, knife, quick turn and steps (step 11 pressed during the step before is dropped on both, 6 of 12), the action
+  prompt and Take, the phone's Items, Log (39 entries), Key Items and a note by key, wheel, click and drag, Use / Equip / Examine /
+  Discard (Yes and No), the last first aid spray, an ordinary door and a ladder. Mac and Deck: the same controls by keyboard or pad.
+  No `call to 0` and no new warnings; menu sounds played; no audio gaps. `cargo test`: 126 / 126 / 127 passed (Windows / Mac / Deck).
+  **Not checked:** a grab shaken off, real controllers, sound by ear, chapter 5's door on the Mac and the Deck.
+- **Found on the way, not changed:** with Leon standing on an item and facing away, Take goes while a zombie is in a door's area
+  (chapter 2: `M2_PlaneExit_Zombie1` in `DoorPrefab`'s, 10 m away): `player.rs` `IN_VOLUME` sets `OTHER` for any actor
+  (`event+4`), not only Leon. The same on 1.2.1. Checking the actor kept Take 24 of 24 in a trial copy.
+  A weapon written into the inventory (never picked up, no model) stops the game when the phone closes after Equip
+  (`call to 0: lr=0xfbb85`), 1.2.1 too: a test artifact only.

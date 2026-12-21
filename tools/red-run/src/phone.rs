@@ -38,11 +38,11 @@
 //!   options' own (delete the high scores, end the game, quit).
 
 use crate::screens::{self, Screen};
+use crate::sound::UPDATE;
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
 
-const UPDATE: u32 = 0xa5428;
 const ROW_RECT: u32 = 0xf20f0;
 const STEP_DOWN: u32 = 0xa6c32;
 const STEP_UP: u32 = 0xa6c64;
