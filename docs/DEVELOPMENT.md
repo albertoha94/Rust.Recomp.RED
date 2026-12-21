@@ -1016,10 +1016,37 @@ At exit the port printed two hitches: 5175 ms and 1818 ms. Profiled with a tempo
 - **The 1.8 s frame: real loading, LZMA in recompiled code.** 11.5 MB read; 97% of the samples under `LzmaDec_DecodeReal`
   (`0x220fe4`, called from `LzmaDec_DecodeToDic` / `DecodeToBuf` `0x222ba0` / `0x222ca4`) and its helpers around `0x220000`;
   only 110 k OS calls (51 k `__udivsi3` from `s3eFileRead`, 44 k memcpy, 11.6 k read). Not a port bug. A native LZMA decoder
-  in place of the recompiled one would likely cut it to a few hundred ms (not done). The audio output still runs dry in it.
+  in place of the recompiled one would likely cut it to a few hundred ms (done the same day: see the next section). The audio output still runs dry in it.
 - The rest of the 5 s wait's cost was the port's own OS-call path (`call_host` clones the name and updates a HashMap per call,
   `wall_clock` calls `SystemTime::now`) and `rc_call`'s binary search for indirect calls: ~40% and ~40% of the samples. Only
   matters in loops that make millions of calls.
+
+## 2026-12-20: level loads: native LZMA decoder (`lzma.rs`)
+
+The game's files are LZMA streams read through the Airplay loader's `s3eCompressionLzmaRead` (`0xa980`): 1 KB of input at a
+time (`0x9d54`), `LzmaDec_DecodeToBuf` (`0x222be8`) -> `LzmaDec_DecodeToDic` (`0x2223e8`) -> `LzmaDec_DecodeReal` (`0x220fe4`, two
+`bl` call sites, no tail jumps) and, for the last < 20 bytes of each chunk, `LzmaDec_TryDummy` (`0x221d78`) plus a one-symbol
+`DecodeReal` from `tempBuf`. Names from the binary's symbol table. The reads are small: ~236 k `DecodeReal` and as many `TryDummy`
+calls for the Continue load (~120 bytes each on average), 28 MB out of ~11.5 MB read.
+
+- The SDK's `CLzmaDec`, 32-bit, matches the generated C: lc/lp/pb/dicSize 0x0-0xc, probs 0x10, dic 0x14, buf 0x18, range 0x1c,
+  code 0x20, dicPos 0x24, dicBufSize 0x28, processedPos 0x2c, checkDicSize 0x30, state 0x34, reps 0x38-0x44, remainLen 0x48,
+  tempBuf 0x5c; UInt16 probabilities at the SDK's offsets (IsRep 0x180 ... Literal 0xe6c bytes).
+- `lzma.rs` hooks the two leaf functions (`DecodeReal` writes state / probabilities / window, `TryDummy` writes nothing) and does
+  them natively on guest memory, the SDK's algorithm; the stream reader and `DecodeToDic` stay the game's. Standalone it decodes
+  as fast as liblzma (18 MB in 208 ms vs ~225 ms, Python's lzma on the same file). Unit test: `lzma_test.lzma` (made with Python's
+  lzma from generated text, not game data).
+- `RED_LZMA=check` runs the game's function (through `guest_call`, the hook stepping aside) and ours on every call and compares
+  everything they write (state up to tempBuf, all probabilities, the window from dicPos to limit) and r0; the end of the run says
+  `lzma check: ...`. Continue + 4 chapter loads (planeentrance, infirmary, security, dutyfreeeast, the `goto` of the route
+  scripts): 570,129 `DecodeReal` calls / 68.2 MB and 568,305 `TryDummy` calls, **0 differed**. Gameplay pictures after each load
+  match the game decoder's (differences only from animation timing). `RED_LZMA=game` runs the game's own decoder (timings).
+- Timed hidden, interleaved runs, quiet PC, build without the moan fix: Continue load frame **1.85-1.95 s -> 0.97-0.99 s**
+  (inside it `s3eCompressionLzmaRead` 1737 ms -> 715 ms, of which our `DecodeReal` 611 ms); the security / dutyfreeeast loads
+  1.5-1.6 s -> 0.8 s; small loads 0.43-0.5 s -> 0.3 s. Continue key-to-gameplay 9.0 s -> 7.9 s (with the moan fix, measured 4.9 s
+  before this, expect about 1 s less: not re-timed yet). Native `TryDummy` alone is ~50 ms of that.
+- What is left of the load frame: ~600 ms is LZMA itself at liblzma speed (data that compresses only 2.4:1), ~100 ms the game's
+  reader around it, ~270 ms the rest of the level setup. Further gains would need decoding ahead of the game (not tried).
 
 ## 2026-12-20: the game stopped on taking the shotgun (a player's report)
 

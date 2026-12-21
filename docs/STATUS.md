@@ -211,6 +211,7 @@ Timing is real time, so scripted frame numbers drift by a few hundred frames bet
 | `--hidden` / `RED_HIDDEN=1` | The window is never shown (no full screen); the mouse is never captured, warped or hidden (logged with `RED_INPUTLOG`). Use it for every scripted run |
 | `--dump=F1,F2,...:FILE` | Memory dumps at several frames (`FILE.F1`, ...); one frame keeps `FILE` |
 | `RED_DEVICE=xbox` / `ps5` / `switch` / `deck` | Forces the controller kind for prompts, the notice and the controls picture |
+| `RED_LZMA=check` / `game` | The game's LZMA decoder beside the native one, compared on every call / the game's alone |
 | `RED_HUDLOG=1` | Each HUD draw decision once (pad textures and icon-sheet cells with their place, hidden or drawn), and each other one-quad sprite texture's place in gameplay |
 | `RED_AUDIOLOG=1` | When an AudioQueue's buffers go from quiet to sound and back: queue, peak, frame |
 | `RED_INPUTLOG=1` | Also "action icon shown / gone" (the game's action button) and "interact" |

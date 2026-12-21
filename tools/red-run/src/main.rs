@@ -69,6 +69,7 @@ mod mouse_speed;
 mod shop;
 mod keypad;
 mod launcher;
+mod lzma;
 mod notes;
 mod screens;
 mod sliders;
@@ -885,6 +886,9 @@ fn main() {
         println!("glcheck: {ok} cached GL values right, {bad} wrong");
     }
     spans_report();
+    if let Some(l) = lzma::report() {
+        println!("{l}");
+    }
     for l in &h.audio.log {
         println!("  {l}");
     }
@@ -967,7 +971,7 @@ fn trace_setup() {
     let list = std::env::var("RED_TRACE_FN").unwrap_or_default();
     let traced: std::collections::HashSet<u32> =
         list.split(',').filter_map(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).collect();
-    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()).chain(mouse_speed::hooks().iter()) {
+    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()).chain(mouse_speed::hooks().iter()).chain(lzma::hooks().iter()) {
         add_hook(a);
     }
     *TRACED.write().unwrap() = Some(traced);
@@ -1023,6 +1027,9 @@ pub(crate) unsafe extern "C" fn rc_trace(c: *mut Cpu, addr: u32) -> i32 {
     // In-between frames leave out the game logic that lives in drawing code.
     if STEP_ONLY.contains(&addr) && IN_EXTRA.load(std::sync::atomic::Ordering::Relaxed) {
         return 1;
+    }
+    if let Some(r) = lzma::on_enter(&mut *c, addr) {
+        return r;
     }
     if addr == achievements::WAITING {
         return 1;
