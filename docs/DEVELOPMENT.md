@@ -1020,3 +1020,36 @@ At exit the port printed two hitches: 5175 ms and 1818 ms. Profiled with a tempo
 - The rest of the 5 s wait's cost was the port's own OS-call path (`call_host` clones the name and updates a HashMap per call,
   `wall_clock` calls `SystemTime::now`) and `rc_call`'s binary search for indirect calls: ~40% and ~40% of the samples. Only
   matters in loops that make millions of calls.
+
+## 2026-12-20: the game stopped on taking the shotgun (a player's report)
+
+A player's log (v1.1.0, Windows, DualSense): `call to 0: lr=0xd3979 sp=0xf10ffe48 r0=0x1 r1=0x404a0f90 ... r4=0x404a0f90`, then
+`thread 2 stopped: halt 2 at 0x0`, right after he took the shotgun (planeexit, chapter 2, after the dying soldier's scene).
+
+- **Where:** `0xd395e` is `CIwSoundManagerComponent`'s update (vtable slot 13 of `CIwSoundManagerComponent`, `...Audio`,
+  `...Sound`; found by the pointer in the vtables at `0x12cea4` / `0x12e3b4` / `0x12e3fc`). It walks the component's list of
+  playing sounds (sentinel `comp+0xc`, next `+8`, the sound spec `+0xc`) and calls each spec's slot 19 (`+0x4c`, per-sound
+  step) with the entry; then it takes the finished ones off (`0xd3778`: to the free list, sentinel `comp+0x18`, active count
+  `comp+0x24`, free count `+0x28`, at most `+0x2c` = 8 voices). The one component of the story lives at `0x404a0f78` in every run,
+  as in the player's: his `r4` = `comp+0x18` (the free list's head) and `r0` = `*(comp+0x24)` = 1 (active count) mean the
+  entry being walked was moved to the free list during its own slot-19 call, so the walk went on into the free list.
+- **Cause, in the port:** `sound.rs` played its queued menu sounds (`ui_select` when Take is chosen, `ui_back`, ...) at the
+  entry of `0xa5428`, taken for the sound manager's per-step update. It is `CIwSoundSpecMod`'s slot 19, called from inside that
+  walk (traced: lr `0xd3979`, every step). Starting a sound there (`0xa5160` -> `0xa4ed8`) can change the list being walked:
+  it takes a voice over when 8 play (`0xd3860` -> `0xd3778`), drops a start that failed (`0xa4ed8` -> `0xd3778`, lr `0xa4f1b`),
+  or stops and waits (`0xd37ae`, which runs the update again). How often it hits the walked entry depends on what is playing,
+  hence one player and no hidden run: three hidden runs of v1.1.1 (one plain, two with the debug hook) took the shotgun without stopping.
+  A temporary hook (stack scan for `0xd3979` at `0xd3860` / `0xd3778`, removed) showed 16 of 23 sound starts inside the walk were
+  the port's menu sounds; the rest (chain `0xb6099` -> `0xd3979`) are the game's own. Every list change was on the game thread
+  (thread 2): the AudioQueue callbacks (main thread) never touch it.
+- **Fix:** play them at `0xa509a`, `CIwSoundManager`'s per-step update (manager `*(0x238d40)`; called once a step from `0x77158`,
+  and from `0x9956e` / `0x99578` in menu code), which calls each component's update (vtable `+0x34`) afterwards: no walk is under
+  way, as when the game plays its own menu sounds. Same run after the fix: 0 of 29 menu sounds inside the walk, the 6 left are the
+  game's. Before, a menu sound also waited for a `CIwSoundSpecMod` entry (music) to be playing; now it plays at the next step.
+- Also: `AudioServicesPlaySystemSound` (the loader's `s3eVibraVibrate` at `0x21e264` with 4095, the phone buzzing; 3 calls in
+  the player's log) is a native no-op (no rumble in the port), and `-[NSString getCString:maxLength:encoding:]` (the loader's
+  UIDevice strings, `0x31c1c`) copies the string.
+- **Checked** hidden, new game, `planeexit FromPlaneCrashedSpawn 2 3`, scene, Take on the shotgun: by keyboard (E) and by a
+  virtual Xbox pad (A; phone Y, pages RB). No stop; the phone's Items page lists SHOTGUN under HANDGUN; `ui_select` still played;
+  audio gaps 0. `cargo test -p red-run`: 108 passed. **Not checked:** the player's own save and timing (the stop itself was never
+  reproduced here), sound by ear, the Mac and the Deck.

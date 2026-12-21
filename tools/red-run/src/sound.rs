@@ -6,13 +6,24 @@
 //! (0xa6cae, hashes set up at list+0x20 / +0x24 by 0xa6d40); its in-game
 //! menus use `ui_select` and `ui_back` (0xd253c, 0xdc548). Input runs on the
 //! UIKit thread, so a sound is queued here and played on the game thread at
-//! the entry of the sound manager's per-step update 0xa5428.
+//! the entry of the sound manager's per-step update 0xa509a.
+//!
+//! Not inside the update (2026-12-20, a player's crash on taking the shotgun):
+//! the port used to play them at 0xa5428, which is not the manager's update
+//! but `CIwSoundSpecMod`'s per-sound method (vtable slot 19), called by the
+//! sound component's update 0xd395e while it walks its list of playing
+//! sounds. Starting a sound there can take entries off that list (a voice
+//! taken over, a start that fails, a stop-and-wait that runs the update again);
+//! when the entry being walked goes, the walk follows it into the free list
+//! and calls slot 19 of "object" 1: a call to 0 at lr 0xd3979, the game ends.
+//! 0xa509a runs once a step (from 0x77158, and 0x9956e / 0x99578 in the menus)
+//! before any component walks its list, as the game's own menu sounds do.
 
 use std::sync::Mutex;
 
-/// The sound manager's per-step update (game thread, every step from the
-/// title on).
-const UPDATE: u32 = 0xa5428;
+/// `CIwSoundManager` per-step update (manager, game thread, every step from
+/// the title on): calls each component's update (vtable +0x34).
+const UPDATE: u32 = 0xa509a;
 /// Play a sound by name hash: (manager, hash, 0, 0).
 const PLAY: u32 = 0xa5160;
 /// The sound manager pointer.

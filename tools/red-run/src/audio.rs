@@ -30,7 +30,7 @@ pub const NATIVE: &[&str] = &[
     "AudioComponentFindNext", "AudioComponentInstanceNew", "AudioComponentInstanceDispose", "AudioUnitInitialize",
     "AudioUnitUninitialize", "AudioUnitSetProperty", "AudioUnitGetProperty", "AudioOutputUnitStart",
     "AudioOutputUnitStop", "AudioSessionInitialize", "AudioSessionSetActive", "AudioSessionSetProperty",
-    "AudioSessionGetProperty", "AudioSessionAddPropertyListener",
+    "AudioSessionGetProperty", "AudioSessionAddPropertyListener", "AudioServicesPlaySystemSound",
 ];
 
 #[derive(Clone, Copy, Default, Debug)]
@@ -385,6 +385,11 @@ pub fn call(h: &mut Host, c: &mut Cpu, name: &str) -> bool {
             h.audio.running = false;
             0
         }
+        // The Airplay loader's s3eVibraVibrate (0x21e264) asks with
+        // kSystemSoundID_Vibrate (4095): the phone buzzing (a player's log,
+        // 2026-12-20: 3 calls in play). The port has no rumble; nothing to
+        // play (void function).
+        "AudioServicesPlaySystemSound" => 0,
         "AudioSessionGetProperty" => {
             // (id, *size, *data)
             let size = if a1 != 0 { h.rd32(a1) } else { 4 };

@@ -269,7 +269,7 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
     as the game's lists do (0xa6cae; list+0x20 / +0x24, set by 0xa6d40). The quit dialog: `ui_highlight` between
     Yes / No, `ui_back` on No, `ui_select` on Yes (the game now quits after the 0.2 s fade, so it is heard). The
     game plays a sound by name with 0xa5160(`*(0x238d40)`, djb2 of the lowercased name, 0, 0); `sound.rs` queues
-    the name and plays it on the game thread at the entry of the sound manager's per-step update 0xa5428.
+    the name and plays it on the game thread at the entry of the sound manager's per-step update 0xa509a (0xa5428 until 2026-12-20: issue 17).
     `RED_INPUTLOG=1` logs "sound NAME". The title's own buttons have no press sound (the game plays none).
 13. The aiming tutorial ("To enter aiming mode, touch the action icon") rings the aim button; its crosshair is
     hidden, so an empty ring shows there for that tutorial.
@@ -284,6 +284,9 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
     (`achievements_ui.rs`): a popup at the bottom centre, a row in Extras and the page of 36.
 16. **Full screen** is a borderless window one pixel taller than the display (2026-12-14, RE4's fix: recorders
     lose a window of exactly the display's size). Recording itself has to be tried by the user.
+17. ~~The game stopped on taking the shotgun~~ **fixed 2026-12-20** (a player's log, v1.1.0: `call to 0, lr 0xd3979`): the
+    port's menu sounds were started inside the game's walk over its playing sounds; now at the sound manager's update
+    (`DEVELOPMENT.md`, 2026-12-20). The stop itself was never reproduced here; the player should try again.
 
 The designer's gaps of 2026-12-12 (`design/improvements-2026-12-12.md`) and how they stand:
 

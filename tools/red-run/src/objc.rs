@@ -1245,6 +1245,19 @@ fn native_imp(class: &str, meta: bool, s: &str) -> Option<NativeImp> {
             h.objc.utf8.insert(m.this, p);
             p
         },
+        // The Airplay loader copies UIDevice strings into a stack buffer with
+        // it (0x31c1c); NO, buffer untouched, when the string doesn't fit.
+        ("NSString", false, "getCString:maxLength:encoding:") => |h, c, m| {
+            let (buf, max) = (m.arg(h, c, 0), m.arg(h, c, 1));
+            let s = string_of(h, m.this).unwrap_or_default();
+            if buf == 0 || s.len() as u32 + 1 > max {
+                return 0;
+            }
+            for (k, b) in s.bytes().chain([0]).enumerate() {
+                h.wr8(buf + k as u32, b);
+            }
+            1
+        },
         ("NSString", false, "length") => {
             |h, _, m| string_of(h, m.this).map_or(0, |s| s.encode_utf16().count() as u32)
         }
