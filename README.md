@@ -25,7 +25,7 @@ it yet, please report what you find.
 |---|---|
 | Native recompiled game: 17,085 game functions translated, from the title into the levels | ✅ Tested: every chapter loads and plays, with its cutscenes and Tyrant fights. ⚠️ The story hasn't been played from start to end by hand |
 | Sound effects and music, without gaps or stutter | ✅ Tested |
-| Saves kept across restarts | ✅ Tested |
+| Saves kept across restarts; Continue reaches the level in about 5 s | ✅ Tested |
 | Full screen by default; **Alt+Enter** switches to a window; `--windowed` | ✅ Tested |
 | macOS: the system's own full screen (green button, or **Option+Return**); the game keeps running while the green button's menu is open | ✅ Tested. ⚠️ Going in with one and out with the other: not tested |
 | Leaving the window in gameplay (Alt+Tab) frees the mouse and opens the phone, the game's pause | ✅ Tested |
@@ -42,6 +42,7 @@ it yet, please report what you find.
 | Third person shooter controls: the mouse is captured in gameplay; hold the right button to aim, left click fires | ✅ Tested |
 | Mouse aim: the aim goes as far as the mouse moved, slow or fast, with the gun and the knife | ✅ Tested |
 | **Mouse Speed** in Settings, at the title and in the phone; the mouse also follows the game's Invert Y-Axis | ✅ Tested |
+| Walking with W A S D or the left stick: turns in place with no slide; diagonals run as fast as W; aiming with keys or the stick at twice 1.1.0's speed | ✅ Tested |
 | Turn around, and while aiming dodge and step, on Shift + W A S D or the D-pad | ✅ Tested |
 | Timed circles in cutscenes: W A S D, arrows, D-pad, left stick or a click; the key shows on the circle; one sound for a hit, another for a wrong or late key | ✅ Tested in two of the five levels that have them |
 | Actions (open, climb, jump, take, struggle) on one key, shown on screen when the game offers them | ✅ Tested |
