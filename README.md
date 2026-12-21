@@ -25,7 +25,7 @@ it yet, please report what you find.
 |---|---|
 | Native recompiled game: 17,085 game functions translated, from the title into the levels | ✅ Tested: every chapter loads and plays, with its cutscenes and Tyrant fights. ⚠️ The story hasn't been played from start to end by hand |
 | Sound effects and music, without gaps or stutter | ✅ Tested |
-| Saves kept across restarts; Continue reaches the level in about 5 s | ✅ Tested |
+| Saves kept across restarts; Continue reaches the level in about 4 s | ✅ Tested |
 | Full screen by default; **Alt+Enter** switches to a window, and the game starts as you left it; `--windowed`, `--fullscreen` | ✅ Tested on Windows |
 | macOS: the system's own full screen (green button, or **Option+Return**); the game keeps running while the green button's menu is open | ✅ Tested. ⚠️ Going in with one and out with the other: not tested |
 | Leaving the window in gameplay (Alt+Tab) frees the mouse and opens the phone, the game's pause | ✅ Tested |
