@@ -1211,9 +1211,14 @@ fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
     let up = down(s, &[K::Q, K::PageUp], &[Button::LeftShoulder]);
     let dn = down(s, &[K::E, K::PageDown], &[Button::RightShoulder]);
     for (on, which, by) in [(up, "page back", -crate::shop::PAGE), (dn, "page on", crate::shop::PAGE)] {
-        if pressed(s, which, on) && v.nav == Nav::Pages {
+        let hit = pressed(s, which, on);
+        if hit && v.nav == Nav::Pages {
             s.cursor = false;
             asked = Some(Cmd::Move(by, true));
+        } else if hit && v.nav == Nav::Turn {
+            // A memo's pages: Q / E, LB / RB, as its hints show.
+            s.cursor = false;
+            asked = Some(Cmd::Act(if by > 0 { R::Next } else { R::Prev }));
         }
     }
     let confirm = down(s, confirm_keys(v.confirm), &[Button::A]);
@@ -1809,6 +1814,8 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         qte_scene(h, s, frame, scr, pointer);
         return;
     }
+    // A cutscene's Next / Skip: the game's skip arrow is up.
+    let story_arrow = kind == Some(Kind::Story) && crate::qte::skip_arrow(h);
     // The pointer moved over a button: the box goes there (only while it
     // moves: a D-pad choice stands with the pointer resting elsewhere).
     if let Some(p) = s.hover.take() {
@@ -1934,7 +1941,9 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         if items && !keys && item_rows.count == 0 {
             crate::sound::play(crate::sound::DUD);
         }
-        let target = cur.filter(|_| !keys).or(scr.and_then(|x| x.next));
+        // A cutscene: only while the game's skip arrow is up (no Next / Skip
+        // when Leon takes the radio out, for one).
+        let target = cur.filter(|_| !keys).or(scr.and_then(|x| x.next)).filter(|_| kind != Some(Kind::Story) || story_arrow);
         if let Some(b) = target {
             log_input(|| format!("menu: press {}, frame {frame}", b.name));
             match list.iter().position(|x| live.is_some() && x.name == b.name) {
@@ -1948,7 +1957,12 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
                 _ if b.name == crate::mouse_speed::NAME => {}
                 // The phone's lists: chosen in the game itself (phone.rs).
                 Some(row) => crate::phone::choose(row),
-                None => queue_press(s, frame, &b),
+                None => {
+                    if matches!(kind, Some(Kind::Radio | Kind::Story)) {
+                        crate::sound::play(crate::sound::SELECT);
+                    }
+                    queue_press(s, frame, &b)
+                }
             }
         }
     }
@@ -1998,8 +2012,17 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
                 quit_dialog(h, s, frame, now);
                 return;
             }
+        } else if kind == Some(Kind::Story) && !story_arrow {
+            // No skip arrow up: nothing to skip.
         } else if let Some(b) = scr.and_then(|x| x.back) {
             log_input(|| format!("menu: back {}, frame {frame}", b.name));
+            if kind == Some(Kind::Radio) {
+                crate::sound::play(crate::sound::BACK);
+            }
+            // The cutscene's arrow is one button: it sounds as Next does.
+            if kind == Some(Kind::Story) {
+                crate::sound::play(crate::sound::SELECT);
+            }
             queue_press(s, frame, &b);
         }
     }
@@ -2041,12 +2064,9 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         }
         // The radio's keys are under its buttons (take.rs `radio`).
         Some(Kind::Radio | Kind::Take | Kind::Dead | Kind::Results | Kind::Round | Kind::Credits | Kind::Unlocked) => {}
-        Some(Kind::Story) => {
-            acts.push(Act::Next);
-            if scr.is_some_and(|x| x.back.is_some()) {
-                acts.push(Act::Skip);
-            }
-        }
+        // A cutscene's row is built at present (gfx.rs, `story_row`), with
+        // the game's skip arrow as it draws it.
+        Some(Kind::Story) => {}
         None => {}
     }
     let mut ui = prompt_ui;
@@ -2527,8 +2547,15 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                     let r = &crate::screens::RADIO;
                     if let Some(b) = if i == crate::take::SKIP { r.back } else { r.next } {
                         log_input(|| format!("menu: click {}, frame {frame}", b.name));
+                        crate::sound::play(if i == crate::take::SKIP { crate::sound::BACK } else { crate::sound::SELECT });
                         queue_press(s, frame, &b);
                     }
+                } else if p == 0 && is(&crate::screens::STORY) && crate::qte::skip_arrow(h) && at.zip(crate::screens::STORY.next).is_some_and(|(a, b)| inside(b.rect, a)) {
+                    // The game's skip arrow, clicked: the game takes the
+                    // touch, the port gives the sound.
+                    log_input(|| format!("menu: click skip, frame {frame}"));
+                    crate::sound::play(crate::sound::SELECT);
+                    touch::mouse(h, c, p, x, y);
                 } else if let Some(track) = at.filter(|_| p == 0 && (is(&crate::screens::SETTINGS) || is(&crate::screens::PHONE_SETTINGS))).and_then(crate::mouse_speed::at) {
                     // The port's slider: the knob goes to the press and
                     // follows the mouse until it is let go.

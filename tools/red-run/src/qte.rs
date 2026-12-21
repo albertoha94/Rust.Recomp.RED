@@ -35,6 +35,14 @@ const PROMPT: u32 = 0x60;
 const FAILED: u32 = 0x78;
 const WRONG: u32 = 0x7c;
 const CODE: u32 = 0x10;
+/// The scene can be skipped: set by its `CKeySkippable` event (0x947ec, class
+/// table 0x1233b0), cleared as a scene starts (0xa7758). The game's skip key
+/// (event 0x8000, code 0xf, handler 0xa76e0) does something only while it is
+/// set; it then sets SKIP_ASKED. The game shows its skip arrow (soft key
+/// "ID_SoftKeyLabel_Skip" / "skipCutscene", 0x86d9c) while SKIPPABLE is set
+/// and SKIP_ASKED is not (2026-12-20).
+const SKIPPABLE: u32 = 0x79;
+const SKIP_ASKED: u32 = 0x7a;
 
 /// The four directions: the game's code, the circle's centre (game points),
 /// where the key goes (34 points in, towards the middle), its key and arm.
@@ -47,6 +55,11 @@ const PLACES: [(u32, (f32, f32), &str, &str); 4] =
 /// The plate and the key on it.
 const PLATE: f32 = 38.0;
 const KEY: f32 = 30.0;
+
+/// A circle hit right / missed (wrong key or too late): the game has no
+/// sound of its own for either (its sound list, `JukeboxSounds`, has none).
+const HIT_SOUND: &str = crate::sound::SELECT;
+const MISS_SOUND: &str = crate::sound::DUD;
 
 /// A press to send at the next step (code, 0 none).
 static PENDING: AtomicU32 = AtomicU32::new(0);
@@ -101,6 +114,51 @@ pub fn scene_has_circles(h: &Host) -> bool {
     seen.1
 }
 
+/// The playing cutscene's name hash (0: none).
+pub fn playing(h: &Host) -> u32 {
+    let m = manager(h);
+    if m == 0 { 0 } else { h.rd32(m + PLAYING) }
+}
+
+/// The game's skip arrow is up: the cutscene playing can be skipped (or its
+/// page turned) and no skip was asked yet.
+pub fn skip_arrow(h: &Host) -> bool {
+    let m = manager(h);
+    m != 0 && h.rd32(m + PLAYING) != 0 && h.rd8(m + SKIPPABLE) != 0 && h.rd8(m + SKIP_ASKED) == 0
+}
+
+/// The circle followed for its sound: its object, the fail bytes as it came,
+/// and whether its sound was played.
+struct Track {
+    k: u32,
+    failed: bool,
+    wrong: bool,
+    done: bool,
+}
+static TRACK: Mutex<Track> = Mutex::new(Track { k: 0, failed: false, wrong: false, done: false });
+
+/// A circle's end, read at the manager's step: hit (it went with no fail
+/// byte newly set: 0xa76e0 sets M+0x64 on the right press and the step clears
+/// M+0x60) or missed (a wrong press sets M+0x7c; a time out sets M+0x78 in
+/// 0xa78a8 and plays the failure scene). One per circle; the bytes set before
+/// the circle came (they outlive a replay) don't count.
+fn judge(t: &mut Track, k: u32, failed: bool, wrong: bool) -> Option<bool> {
+    let mut out = None;
+    if t.k != 0 && !t.done {
+        if (failed && !t.failed) || (wrong && !t.wrong) {
+            out = Some(false);
+            t.done = true;
+        } else if k != t.k {
+            out = Some(true);
+            t.done = true;
+        }
+    }
+    if k != t.k {
+        *t = Track { k, failed, wrong, done: false };
+    }
+    out
+}
+
 /// Sends this direction at the next step (a wrong one too: the game then
 /// loses the circle, as with a wrong touch).
 pub fn press(code: u32) {
@@ -110,6 +168,14 @@ pub fn press(code: u32) {
 pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32) {
     if addr != STEP {
         return;
+    }
+    let m = manager(h);
+    if m != 0 {
+        let hit = judge(&mut TRACK.lock().unwrap(), h.rd32(m + PROMPT), h.rd8(m + FAILED) != 0, h.rd8(m + WRONG) != 0);
+        if let Some(hit) = hit {
+            crate::sound::play(if hit { HIT_SOUND } else { MISS_SOUND });
+            crate::input::log_line(&format!("qte: {}", if hit { "hit" } else { "missed" }));
+        }
     }
     let code = PENDING.swap(0, Relaxed);
     if code == 0 || prompt(h).is_none() {
@@ -160,6 +226,30 @@ pub fn stick_way(x: f32, y: f32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_sound_per_circle() {
+        let mut t = Track { k: 0, failed: false, wrong: false, done: false };
+        // Hit: the circle goes with no fail byte.
+        assert_eq!(judge(&mut t, 0x100, false, false), None);
+        assert_eq!(judge(&mut t, 0x100, false, false), None);
+        assert_eq!(judge(&mut t, 0, false, false), Some(true));
+        assert_eq!(judge(&mut t, 0, false, false), None);
+        // Wrong press, then the time out: one miss.
+        assert_eq!(judge(&mut t, 0x100, false, false), None);
+        assert_eq!(judge(&mut t, 0x100, false, true), Some(false));
+        assert_eq!(judge(&mut t, 0x100, true, true), None);
+        assert_eq!(judge(&mut t, 0, true, false), None);
+        // A time-out byte left set from before the circle doesn't count (the
+        // game clears it with the manager, 0xa755c: tests replaying a scene
+        // can leave it).
+        assert_eq!(judge(&mut t, 0x100, true, false), None);
+        assert_eq!(judge(&mut t, 0x200, true, false), Some(true));
+        // A time out in one step (circle gone, byte newly set) is a miss.
+        let mut t = Track { k: 0, failed: false, wrong: false, done: false };
+        assert_eq!(judge(&mut t, 0x100, false, false), None);
+        assert_eq!(judge(&mut t, 0, true, false), Some(false));
+    }
 
     #[test]
     fn stick_only_clear_directions() {

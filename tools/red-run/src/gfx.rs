@@ -1060,6 +1060,16 @@ impl Gfx {
         let mut focus = if stale { None } else { crate::menus::box_now(self.frames, self.focus) };
         let badges = if stale { Vec::new() } else { self.badges.clone() };
         let mut ui = if stale { self.ui.get(self.ui_notice..).unwrap_or_default().to_vec() } else { self.ui.clone() };
+        // A cutscene's row (mock A2), with the game's skip arrow this frame;
+        // the rail input.rs built for the screen before (Back on the
+        // difficulty page as a new game starts) is not drawn under it.
+        let story_row = crate::gamestate::story_row(self.frames);
+        if story_row && !stale {
+            let end = self.ui_notice.min(ui.len());
+            for u in &mut ui[self.ui_prompt.end.min(end)..end] {
+                *u = Ui::Rect([0.0; 4], [0.0; 4]);
+            }
+        }
         // The game drew its in-level message this frame (its step ran just
         // before this present): no interact prompt over it, also on the
         // first frames before input.rs has seen it. Nor over a screen the
@@ -1099,6 +1109,12 @@ impl Gfx {
             focus = crate::phone::box_now(h, self.frames, focus);
         }
         under.extend(crate::pda::frame(h, self.frames, self.scheme));
+        if story_row {
+            use crate::actions::{self, Act};
+            // One entry, as the game has one skip arrow (mock 3, Variant 1,
+            // 2026-12-20); E / A still press it, unshown.
+            under.extend(actions::row(self.scheme, &[Act::Skip], actions::ROW_BOTTOM));
+        }
         // The timed circles' key, as the game draws the circle this frame.
         under.extend(crate::qte::frame(h, self.frames, self.scheme));
         // The achievements' row in Extras or their page; the popup for a new

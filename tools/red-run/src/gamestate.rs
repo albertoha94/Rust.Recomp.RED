@@ -9,7 +9,7 @@
 //! Addresses are RE:D 1.03.00.
 
 use crate::screens::{self, Screen};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 
 /// One signal: a game function that runs every game step while (and only
 /// while) the game is in that state.
@@ -158,7 +158,45 @@ pub fn message_up(frame: u64) -> bool {
 
 /// A cutscene played during this presented frame, out of gameplay.
 fn story_now(frame: u64) -> bool {
-    STORY.last.load(Relaxed) > frame && !gameplay_now(frame) && crate::take::in_level(frame)
+    STORY.last.load(Relaxed) > frame && !gameplay_now(frame) && scene_counts(frame)
+}
+
+/// A scene the cutscene manager steps is the game's cutscene, not the one
+/// behind the logos or the title: in a level, or once the title was left (no
+/// menu screen in the last half second, no movie). The first scene of a new
+/// game starts while its level still loads, its skip arrow already drawn
+/// (2026-12-20: the bar came a few frames late, longer on a busy PC).
+fn scene_counts(frame: u64) -> bool {
+    crate::take::in_level(frame)
+        || (SCREENS[0].0.last.load(Relaxed) != 0
+            && !SCREENS.iter().any(|e| e.0.recent(frame, 30))
+            && crate::host_mut().ui.movie.is_none())
+}
+
+/// The cutscene's Next / Skip row, drawn in this frame: the game's skip arrow
+/// is up in a cutscene (none with timed circles) and no other screen is. Read
+/// once per present (gfx.rs): the game draws a frame from the state its step
+/// left the frame before (seen frame by frame, 2026-12-20: the flag set at
+/// one present, the arrow drawn at the next), so the row follows the state
+/// read at the previous present and comes and goes with the arrow. A scene
+/// that starts in this step with its arrow up has it drawn at once (the new
+/// game's first card): then the row comes now too.
+pub fn story_row(frame: u64) -> bool {
+    static DRAWN: AtomicBool = AtomicBool::new(false);
+    static SCENE: AtomicU32 = AtomicU32::new(0);
+    let h = crate::host_mut();
+    let up = crate::qte::skip_arrow(h)
+        && !crate::qte::scene_has_circles(h)
+        && scene_counts(frame)
+        // The difficulty page's step still ran a few frames ago as the new
+        // game's first scene draws its arrow (2026-12-20: the row came two
+        // frames late); in a level that page can't be up.
+        && !SCREENS.iter().filter(|e| !std::ptr::eq(e.1, &screens::TITLE) && !std::ptr::eq(e.1, &screens::DIFFICULTY)).any(|e| e.0.recent(frame, 5))
+        && !(crate::round::up(frame) || crate::take::up(frame) || crate::dead::up(frame) || crate::results::up(frame) || crate::take::case_full(frame))
+        && crate::menus::screen(frame).is_none();
+    let scene = crate::qte::playing(h);
+    let fresh = SCENE.swap(scene, Relaxed) != scene;
+    DRAWN.swap(up, Relaxed) || (up && fresh)
 }
 
 /// A screen the port knows (title, phone, radio, story...) ran during this
@@ -201,7 +239,7 @@ pub fn screen(frame: u64) -> Option<&'static Screen> {
     }
     let s = SCREENS.iter().filter(|e| e.0.recent(frame, 5)).max_by_key(|e| e.0.last.load(Relaxed)).map(|e| e.1);
     // Last: the title's background and the radio may have a scene under them.
-    let Some(s) = s else { return (STORY.recent(frame, 5) && !in_gameplay(frame) && crate::take::in_level(frame)).then_some(&screens::STORY) };
+    let Some(s) = s else { return (STORY.recent(frame, 5) && !in_gameplay(frame) && scene_counts(frame)).then_some(&screens::STORY) };
     if std::ptr::eq(s, &screens::PHONE_MAP) {
         // Items and the pages over it say so themselves, every step.
         if let Some(p) = crate::phone::screen(frame) {

@@ -138,6 +138,13 @@ impl Window {
         let window = builder.build().map_err(|e| e.to_string())?;
         let events = sdl.event_pump().map_err(|e| e.to_string())?;
         let controllers = if NO_PADS.get().copied().unwrap_or(false) { None } else { sdl.gamepad().ok() };
+        let mut window = window;
+        // The window's and the taskbar's icon: the .ipa's own (icon.rs).
+        if let Some((iw, ih, mut rgb)) = crate::icon::picture() {
+            if let Ok(sf) = sdl3::surface::Surface::from_data(&mut rgb, iw, ih, iw * 3, sdl3::pixels::PixelFormat::RGB24) {
+                window.set_icon(sf);
+            }
+        }
         let mut w = Window { _sdl: sdl, video_ctx, window, events, controllers, pads: Vec::new(), quit: false, alt_enter: None, relative: false, cursor: true, windowed_rect: None, steam_kbm: crate::steam_kbm::SteamKbm::new(), trackpad: Default::default(), opened: std::time::Instant::now() };
         // RED_HIDDEN_FULL: a hidden window at full screen's size, to check
         // the picture and the mouse without showing it.

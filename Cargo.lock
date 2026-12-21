@@ -187,6 +187,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jpeg-decoder"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "00810f1d8b74be64b13dbf3db89ac67740615d6c891f0e7b6179326533011a07"
+
+[[package]]
 name = "khronos_api"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -326,7 +332,7 @@ dependencies = [
 
 [[package]]
 name = "red-analyze"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "cpp_demangle",
  "goblin",
@@ -346,7 +352,7 @@ dependencies = [
 
 [[package]]
 name = "red-prepare"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "red-analyze",
  "serde_json",
@@ -354,13 +360,14 @@ dependencies = [
 
 [[package]]
 name = "red-run"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "ab_glyph_rasterizer",
  "cc",
  "crc32fast",
  "flate2",
  "gl_generator",
+ "jpeg-decoder",
  "libc",
  "libloading",
  "nibarchive",

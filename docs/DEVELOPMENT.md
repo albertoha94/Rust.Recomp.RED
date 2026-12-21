@@ -910,3 +910,52 @@ Layout A of the mock (`build/review-2026-12-14/mocks-timer-names`). `countdown.r
 **Checked** hidden, scripted, on Windows, the Mac and the Deck: the count in the cargo hold (from its first frame, under F1 and back
 from the phone) and the V.I.P. plane, its red blinking and its last seconds, next to a prompt; the four names. The burning
 plane's 13 s count on the Mac only, started by hand (a poke).
+
+## 2026-12-20: Next / Skip only with the game's skip arrow; sounds for Skip and the timed circles
+
+- **What decides the arrow**: the cutscene manager M = `*(0x238d48)`. Byte M+0x79 = the scene can be skipped: set by its
+  `CKeySkippable` event (fire 0x947ec, class table 0x1233b0), cleared as any scene starts (0xa7758). The skip key (event 0x8000,
+  code 0xf, handler 0xa76e0) does something only while it is set, and then sets M+0x7a (skip asked). The game shows its arrow (soft key
+  `ID_SoftKeyLabel_Skip` / `skipCutscene`, 0x86d9c) while M+0x79 is set and M+0x7a is not. Many scenes have no such event, or fire it
+  part way: `cutscene2b` (first level) gets it after ~240 frames; the scene after it (0x3fd9fdc9, Leon before the first radio call) never.
+- **Port**: `qte::skip_arrow` (M+0x74 playing, M+0x79 set, M+0x7a clear). E / Enter / A and Esc / Backspace / B / right click press the
+  arrow only then; a left click on the arrow too. Each plays `ui_select`. Without the arrow: no row, the keys do nothing.
+- **The row is drawn at present** (`gamestate::story_row`, gfx.rs), no longer by input.rs: it follows the state read at the previous
+  present (the flag set mid-scene shows on the next frame), except for a scene that starts in this step with its arrow (the New Game
+  card: drawn at once). The difficulty page's step still counts as recent then: title and difficulty are ignored in that test. The
+  old rail of the page before (Back) is blanked under the row. Checked frame by frame: New Game card and `cutscene2b` arrow and row on
+  the same frame; gone with the arrow after Esc.
+- **Timed circles**: `qte::judge` at the manager's step: a circle that goes with no fail byte newly set = hit (`ui_select`); M+0x7c (wrong
+  key) or M+0x78 (time out, 0xa78a8) newly set = missed (`ui_dud`). One per circle. The game's sound list (`JukeboxSounds` in
+  `console.bin` of main.dz) has no QTE sound: ui_highlight, ui_select, ui_back, ui_dud, then world sounds only.
+
+**Checked** hidden, scripted, Windows: New Game cards (Esc: skip + `sound ui_select`), `cutscene2b` with Esc / E before the arrow (nothing
+logged) and after (skip + sound), the scene after it (no row), `cutscene2`, `cutscene0`; `cutscene5b` (infirmary): right key (`qte: hit`,
+`sound ui_select`), wrong key and no key (`qte: missed`, `sound ui_dud`, once each). Pictures: `build/review-2026-12-20/after3/`.
+**Not checked:** a click on the arrow (code path only), the controller, the Mac and the Deck; hearing the sounds (runs are muted: the log line
+is written as the game's play call is made).
+- **The row holds one entry, Skip** (Esc / B; mock 3 Variant 1, user's pick 2026-12-20). E / A still press the arrow, unshown. `Act::Next`
+  had no other use and is gone. The user checked all of it on Windows by hand the same day.
+
+## 2026-12-20: sound without gaps, the radio's sounds, memo pages on Q / E, cutscene row under the subtitles
+
+- **Stutter**: the game keeps only 3 AudioQueue buffers of 32 ms per queue (16 kHz mono, 1024 bytes). `audioqueue::mix` used to mix a
+  whole pass before giving any played buffer back, so the game had nothing to refill and the output ran out. Now each buffer goes back to
+  the game (its callback) as soon as it is mixed. Counters print at exit: `audio gaps: N frames of silence ... output ran dry M times`.
+  Deck before: 636,864 frames of silence over 523 passes; after: 0 on Windows, the Deck (route, opening, radio). "Ran dry" remains
+  only during level loads. The Mac's hidden runs play no sound, so its counts mean nothing.
+- **Radio**: Next plays `ui_select`, Skip `ui_back` (keys, controller, mouse).
+- **Memos**: Q / E (LB / RB, PageUp / PageDown) turn the pages, the arrows and D-pad too; the keys are drawn as Q / E. A page key is read
+  once per press (`pressed` records state: calling it twice swallowed the press).
+- **Cutscene row** (mock A2): one slim row, its top at 299 pt, 6 pt under the lowest two-line subtitle (`ds_merchIntro`), instead of the
+  rail that covered the subtitles. `actions::row`, test `row_under_the_subtitle`.
+- **The first cutscene's bar** came a picture after its arrow: the bar waited for the port's own screens to settle. Now a scene counts
+  as soon as the level is in or no port screen was up in the last 30 frames (`gamestate::scene_counts`).
+
+## 2026-12-20: the game's icon on the window, the taskbar and shortcuts (Windows)
+
+- As RE4: the exe keeps no game art. `icon.rs` reads `iTunesArtwork` (512 x 512 JPEG at the .ipa's top; `ipa::read_root_file`,
+  `jpeg-decoder` 0.3 like RE4's) and window.rs sets it as the window's icon as the window opens (taskbar too, on every system).
+- First normal start on Windows: `<home>/red.ico` (one 256 x 256 PNG), then a Desktop and Start menu > Programs shortcut "Resident Evil
+  Degeneration (Rust.Recomp.RED)" through PowerShell's WScript.Shell (values passed in the environment), marker `<home>/shortcut.txt`.
+  Not for `--frames` / `--screenshot` / scripted / hidden runs, `--no-shortcut`, or RECOMPLAUNCHER=1. The user checked both by hand.

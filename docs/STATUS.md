@@ -25,6 +25,10 @@ Day-by-day details: `DEVELOPMENT.md`.
 - **Every chapter was loaded and tried by script** on 2026-12-19, with all cutscenes and the three Tyrant fights (last section
   of `DEVELOPMENT.md`). The countdown is under the health bar, clear of the action prompt, which also names Enter, Exit, Check and Talk.
 
+- **2026-12-20:** sound without gaps or stutter; cutscenes show Skip only with the game's skip arrow, in a slim row under the
+  subtitles, with sounds for Skip, the radio and the timed circles; memos turn on Q / E; the game's icon on the window and the
+  taskbar, with Desktop / Start menu shortcuts on Windows. Checked by the user on Windows.
+
 Not checked yet: the story played from start to end by hand, real PS5 / Switch controllers, the Steam Deck's controls by hand
 and in Gaming Mode, a real controller on a Mac (wired Xbox ones are
 supported since 2026-12-19, SDL3 and libusb as in RE4, but only checked without one), Linux systems other than SteamOS.

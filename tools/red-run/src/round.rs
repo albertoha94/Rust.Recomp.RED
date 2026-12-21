@@ -101,8 +101,10 @@ impl Button {
                 let h = if scheme == Scheme::Keyboard { 14.0 } else { actions::PROMPT };
                 ui.extend(actions::prompt(scheme, "Backspace", Pad::Face(left), key, h));
             }
-            Act::Prev => ui.extend(actions::arrows(scheme, "l", key)),
-            Act::Next => ui.extend(actions::arrows(scheme, "r", key)),
+            // Q / E, LB / RB (mock approved 2026-12-20); the arrows and the
+            // D-pad still turn pages too.
+            Act::Prev => ui.extend(actions::prompt(scheme, "Q", Pad::Pill("LB"), key, actions::PROMPT)),
+            Act::Next => ui.extend(actions::prompt(scheme, "E", Pad::Pill("RB"), key, actions::PROMPT)),
         }
         let w = crate::gfx::label_width(self.word, self.size);
         ui.push(Ui::Label((cx - w / 2.0, p[1] + 28.0), self.word.into(), self.size, rgba(WHITE, 1.0)));

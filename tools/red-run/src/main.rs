@@ -26,6 +26,7 @@ mod achievements_ui;
 mod aim;
 mod airplay;
 mod audio;
+mod icon;
 mod audioqueue;
 mod cg;
 mod esrgan;
@@ -428,6 +429,7 @@ fn main() {
     // --frames=N: stop after N presented frames; --screenshot=file.bmp: save the last one.
     let frames: Option<u64> = args.iter().find_map(|a| a.strip_prefix("--frames=")?.parse().ok());
     let screenshot: Option<PathBuf> = args.iter().find_map(|a| a.strip_prefix("--screenshot=").map(PathBuf::from));
+    let shot_run = screenshot.is_some();
     args.retain(|a| !a.starts_with("--frames=") && !a.starts_with("--screenshot="));
     // --home=DIR: the port's own Documents/Library/tmp (never a touchHLE save).
     let home: PathBuf = args.iter().find_map(|a| a.strip_prefix("--home=").map(PathBuf::from)).unwrap_or_else(|| PathBuf::from("build/home"));
@@ -496,6 +498,13 @@ fn main() {
     let fps: u32 = args.iter().find_map(|a| a.strip_prefix("--fps=")?.parse().ok()).unwrap_or(20);
     let _ = FPS.set(fps.clamp(20, 60) / 20 * 20);
     args.retain(|a| !a.starts_with("--fps="));
+    // A Desktop / Start menu shortcut with the game's icon on first start
+    // (icon.rs), not for scripted or hidden runs or with --no-shortcut. Not
+    // under RecompLauncher (RECOMPLAUNCHER=1): it makes its own shortcuts,
+    // and a game it looks after writes nothing outside its folder.
+    let launcher_run = std::env::var("RECOMPLAUNCHER").is_ok_and(|v| v == "1");
+    let no_shortcut = args.iter().any(|a| a == "--no-shortcut");
+    args.retain(|a| a != "--no-shortcut");
     // --no-movies: skip the intro movie at once (scripted runs; movie.rs).
     let no_movies = args.iter().any(|a| a == "--no-movies");
     args.retain(|a| a != "--no-movies");
@@ -602,6 +611,11 @@ fn main() {
             std::process::exit(1);
         }
         return;
+    }
+
+    icon::set_ipa(&ipa);
+    if frames.is_none() && !shot_run && !scripted && !launcher_run && !no_shortcut && !window::hidden() {
+        icon::first_run(&ipa, &build, &home);
     }
 
     // Achievements for RecompLauncher, when it started the game.
@@ -878,6 +892,7 @@ fn main() {
         println!("  {l}");
     }
     println!("audio: {} frames out, peak {}{}", h.audio.frames_out, h.audio.peak, if h.audio.mute { " (muted)" } else { "" });
+    println!("audio gaps: {} frames of silence filled in over {} passes (a queue had no buffer); output ran dry {} times", h.queues.starved, h.queues.starve_passes, h.audio.dry);
     for l in &h.ui.log {
         println!("  {l}");
     }

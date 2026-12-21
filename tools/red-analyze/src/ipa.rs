@@ -81,6 +81,20 @@ pub fn check_game(ipa: &Path) -> Result<(), String> {
     }
 }
 
+/// Reads a file at the top of the user's .ipa (or unpacked folder), such as
+/// `iTunesArtwork`, into memory.
+pub fn read_root_file(ipa: &Path, name: &str) -> Result<Vec<u8>, String> {
+    if ipa.is_dir() {
+        return std::fs::read(ipa.join(name)).map_err(|e| format!("{name}: {e}"));
+    }
+    let f = std::fs::File::open(ipa).map_err(|e| format!("{}: {e}", ipa.display()))?;
+    let mut zip = zip::ZipArchive::new(f).map_err(|e| e.to_string())?;
+    let mut entry = zip.by_name(name).map_err(|e| format!("{name}: {e}"))?;
+    let mut data = Vec::with_capacity(entry.size() as usize);
+    entry.read_to_end(&mut data).map_err(|e| e.to_string())?;
+    Ok(data)
+}
+
 /// Reads `Payload/<App>.app/<rel>` (a resource such as Info.plist or a nib)
 /// from the user's .ipa or unpacked folder, into memory.
 pub fn read_app_file(ipa: &Path, rel: &str) -> Result<Vec<u8>, String> {

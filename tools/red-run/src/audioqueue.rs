@@ -48,6 +48,10 @@ pub struct Queues {
     list: Vec<Queue>,
     next: u32,
     pub log: Vec<String>,
+    /// Output frames a running queue had no buffer for (filled with silence).
+    pub starved: u64,
+    /// Pump passes where that happened.
+    pub starve_passes: u64,
 }
 
 fn queue(h: &mut Host, id: u32) -> Option<&mut Queue> {
@@ -98,6 +102,7 @@ pub fn call(h: &mut Host, c: &mut Cpu, name: &str) -> bool {
         "AudioQueueAllocateBuffer" => {
             // AudioQueueBuffer: capacity, data, byteSize, userData,
             // packetDescCapacity, packetDescs, packetDescCount.
+            h.queues.log.push(format!("AudioQueue {:#x}: buffer of {} bytes", a[0], a[1]));
             let b = crate::os::alloc_zeroed(h, 28);
             let data = crate::os::alloc_zeroed(h, a[1].max(4));
             h.wr32(b, a[1]);
@@ -210,57 +215,66 @@ pub fn call(h: &mut Host, c: &mut Cpu, name: &str) -> bool {
     true
 }
 
-/// Mixes `mix.len()` output frames at `out_rate` from every running queue,
-/// handing finished buffers back to the game.
+/// Mixes `mix.len()` output frames at `out_rate` from every running queue.
+/// A buffer that has been played goes back to the game at once, through its
+/// callback, which refills and enqueues it again: the game streams through
+/// three 32 ms buffers a queue, so waiting until the whole pass was mixed left
+/// the rest of a long pass silent (heard as stutter where passes are long).
 pub fn mix(h: &mut Host, c: &mut Cpu, mix: &mut [(i32, i32)], out_rate: u32) {
     // RED_NO_AUDIOQUEUE=1: never play queues nor call their callbacks (debug).
     if std::env::var_os("RED_NO_AUDIOQUEUE").is_some() {
         return;
     }
-    // The list is put back before any callback: those enqueue buffers again.
-    let mut list = std::mem::take(&mut h.queues.list);
-    let mut done: Vec<(u32, u32, u32, u32)> = Vec::new();
-    for q in list.iter_mut().filter(|q| q.running && !q.disposed) {
-        let step = q.rate.max(1.0) / out_rate as f64;
-        let bpf = q.channels * q.bits / 8;
-        let v = q.volume.clamp(0.0, 1.0);
+    let ids: Vec<u32> = h.queues.list.iter().filter(|q| q.running && !q.disposed).map(|q| q.id).collect();
+    for id in ids {
         let mut k = 0;
-        while k < mix.len() {
-            let Some(&b) = q.queued.front() else { break };
+        // A callback that keeps handing back empty buffers can't loop forever.
+        let mut returned = 0;
+        while k < mix.len() && returned < 256 {
+            let Some(q) = queue(h, id) else { break };
+            let Some(&b) = q.queued.front().filter(|_| q.running) else { break };
+            let (rate, ch, bits, pcm, be, vol, mut pos) = (q.rate, q.channels, q.bits, q.pcm, q.big_endian, q.volume, q.pos);
+            let step = rate.max(1.0) / out_rate as f64;
+            let bpf = ch * bits / 8;
             let frames = if bpf == 0 { 0.0 } else { (h.rd32(b + 8) / bpf) as f64 };
-            if q.pos >= frames {
+            let data = h.rd32(b + 4);
+            let v = vol.clamp(0.0, 1.0);
+            let start = k;
+            while k < mix.len() && pos < frames {
+                if pcm {
+                    let i = pos as u32;
+                    let s = |n: u32| -> i32 {
+                        let at = data + (i * ch + n.min(ch - 1)) * (bits / 8);
+                        if bits == 8 {
+                            ((h.rd8(at) as i32) - 128) << 8
+                        } else {
+                            let x = [h.rd8(at), h.rd8(at + 1)];
+                            (if be { i16::from_be_bytes(x) } else { i16::from_le_bytes(x) }) as i32
+                        }
+                    };
+                    mix[k].0 += (s(0) as f32 * v) as i32;
+                    mix[k].1 += (s(1) as f32 * v) as i32;
+                }
+                pos += step;
+                k += 1;
+            }
+            let Some(q) = queue(h, id) else { break };
+            q.played += (k - start) as f64 * step;
+            q.pos = pos;
+            if pos >= frames {
                 q.queued.pop_front();
-                q.pos = if frames == 0.0 { 0.0 } else { (q.pos - frames).max(0.0) };
-                done.push((q.callback, q.user, q.id, b));
-                continue;
+                q.pos = if frames == 0.0 { 0.0 } else { (pos - frames).max(0.0) };
+                let (cb, user) = (q.callback, q.user);
+                crate::guest_call(c, cb, &[user, id, b]);
+                if c.halt != 0 {
+                    return;
+                }
+                returned += 1;
             }
-            if q.pcm {
-                let data = h.rd32(b + 4);
-                let i = q.pos as u32;
-                let s = |ch: u32| -> i32 {
-                    let at = data + (i * q.channels + ch.min(q.channels - 1)) * (q.bits / 8);
-                    if q.bits == 8 {
-                        ((h.rd8(at) as i32) - 128) << 8
-                    } else {
-                        let x = [h.rd8(at), h.rd8(at + 1)];
-                        (if q.big_endian { i16::from_be_bytes(x) } else { i16::from_le_bytes(x) }) as i32
-                    }
-                };
-                mix[k].0 += (s(0) as f32 * v) as i32;
-                mix[k].1 += (s(1) as f32 * v) as i32;
-            }
-            q.pos += step;
-            q.played += step;
-            k += 1;
         }
-    }
-    let added = std::mem::take(&mut h.queues.list);
-    list.extend(added);
-    h.queues.list = list;
-    for (cb, user, id, b) in done {
-        crate::guest_call(c, cb, &[user, id, b]);
-        if c.halt != 0 {
-            return;
+        if k < mix.len() && queue(h, id).is_some_and(|q| q.running) {
+            h.queues.starved += (mix.len() - k) as u64;
+            h.queues.starve_passes += 1;
         }
     }
 }

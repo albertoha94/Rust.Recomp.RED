@@ -159,8 +159,6 @@ pub enum Act {
     Close,
     /// Instead of Back on the title menu: the "Quit game?" dialog.
     Quit,
-    /// Story pages, cutscenes, the radio: the next page.
-    Next,
     Skip,
     /// The unlock notices.
     Continue,
@@ -180,7 +178,6 @@ impl Act {
             Act::Back => "Back",
             Act::Close => "Close",
             Act::Quit => "Quit",
-            Act::Next => "Next",
             Act::Skip => "Skip",
             Act::Continue => "Continue",
             Act::Type => "Type",
@@ -195,13 +192,13 @@ impl Act {
             (Scheme::Keyboard, Act::Page) => Prompt::Keys(&["Q", "E"]),
             (Scheme::Keyboard, Act::Type) => Prompt::Keys(&["0-9"]),
             (Scheme::Keyboard, Act::Select(Confirm::Enter) | Act::Read) => Prompt::Keys(&["Enter"]),
-            (Scheme::Keyboard, Act::Select(Confirm::E) | Act::Next | Act::Continue) => Prompt::Keys(&["E"]),
+            (Scheme::Keyboard, Act::Select(Confirm::E) | Act::Continue) => Prompt::Keys(&["E"]),
             (Scheme::Keyboard, Act::Back | Act::Close | Act::Quit | Act::Skip) => Prompt::Keys(&["Esc"]),
             (Scheme::Controller, Act::Move(lit)) => Prompt::Pad(Pad::DPad(lit)),
             (Scheme::Controller, Act::Scroll) => Prompt::Pad(Pad::DPad("ud")),
             (Scheme::Controller, Act::Adjust) => Prompt::Pad(Pad::DPad("lr")),
             (Scheme::Controller, Act::Page) => Prompt::Pad(Pad::Bumpers),
-            (Scheme::Controller, Act::Select(_) | Act::Read | Act::Next | Act::Continue | Act::Type) => Prompt::Pad(Pad::Face("A")),
+            (Scheme::Controller, Act::Select(_) | Act::Read | Act::Continue | Act::Type) => Prompt::Pad(Pad::Face("A")),
             (Scheme::Controller, Act::Back | Act::Close | Act::Quit | Act::Skip) => Prompt::Pad(Pad::Face("B")),
         }
     }
@@ -295,6 +292,66 @@ pub fn rail_at(scheme: Scheme, acts: &[Act], x: f32, bottom: f32) -> Vec<Ui> {
         draw_prompt(&mut ui, a.prompt(scheme), (cx, top + 8.0));
         let lw = label_width(a.label(), TEXT);
         ui.push(Ui::Label((cx - lw / 2.0, top + 23.0), a.label().into(), TEXT, rgba(WHITE, 1.0)));
+    }
+    ui
+}
+
+/// The row: the same entries side by side, each key with its word to its
+/// right, in one slim plate on the screen's bottom edge (cutscenes: mock A,
+/// approved 2026-12-20, the stacked rail covered the subtitle's start; made
+/// slimmer as A2 the same day, as two-line subtitles reach down to 293).
+const ROW_H: f32 = 20.0;
+const ROW_KEY: f32 = 14.0;
+const ROW_TEXT: f32 = 14.0;
+const ROW_PAD: f32 = 6.0;
+const ROW_KEY_GAP: f32 = 4.0;
+const ROW_GAP: f32 = 10.0;
+/// The row's bottom: the screen's last point.
+pub const ROW_BOTTOM: f32 = 319.0;
+
+/// A prompt's width at key height `h` (keys and face buttons only scale).
+fn prompt_w_at(p: Prompt, h: f32) -> f32 {
+    match p {
+        Prompt::Keys(keys) => keys.iter().map(|k| key_w(k, h)).sum::<f32>() + (keys.len() as f32 - 1.0) * 3.0 * h / PROMPT,
+        _ => prompt_w(p) * h / PROMPT,
+    }
+}
+
+/// The row's rectangle, its left edge at the rail's and its bottom at `bottom`.
+pub fn row_rect(scheme: Scheme, acts: &[Act], bottom: f32) -> Option<[f32; 4]> {
+    if acts.is_empty() {
+        return None;
+    }
+    let w = acts.iter().map(|a| prompt_w_at(a.prompt(scheme), ROW_KEY) + ROW_KEY_GAP + label_width(a.label(), ROW_TEXT)).sum::<f32>()
+        + (acts.len() as f32 - 1.0) * ROW_GAP
+        + 2.0 * ROW_PAD;
+    Some([RAIL_X, bottom - ROW_H, w, ROW_H])
+}
+
+/// The row to draw.
+pub fn row(scheme: Scheme, acts: &[Act], bottom: f32) -> Vec<Ui> {
+    let Some(r) = row_rect(scheme, acts, bottom) else { return Vec::new() };
+    let mut ui = vec![Ui::Rect(r, rgba(INK, 0.5)), Ui::Rect([r[0], r[1] + r[3] - 1.0, r[2], 1.0], rgba(ACCENT_HI, 1.0))];
+    let cy = r[1] + ROW_H / 2.0;
+    let mut x = r[0] + ROW_PAD;
+    for a in acts {
+        let p = a.prompt(scheme);
+        let pw = prompt_w_at(p, ROW_KEY);
+        match p {
+            Prompt::Keys(keys) => {
+                let mut kx = x;
+                for k in keys {
+                    let kw = key_w(k, ROW_KEY);
+                    keycap(&mut ui, k, [kx, cy - ROW_KEY / 2.0, kw, ROW_KEY], true);
+                    kx += kw + 3.0 * ROW_KEY / PROMPT;
+                }
+            }
+            Prompt::Pad(pad) => pad_prompt(&mut ui, pad, (x + pw / 2.0, cy), ROW_KEY),
+            Prompt::Arrows(_) => draw_prompt(&mut ui, p, (x + pw / 2.0, cy)),
+        }
+        x += pw + ROW_KEY_GAP;
+        ui.push(Ui::Label((x, cy), a.label().into(), ROW_TEXT, rgba(WHITE, 1.0)));
+        x += label_width(a.label(), ROW_TEXT) + ROW_GAP;
     }
     ui
 }
@@ -475,13 +532,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn row_under_the_subtitle() {
+        // Mock A2: 20 high on the bottom edge, so its top (299) stays under
+        // a two-line subtitle's lowest pixels (293).
+        for scheme in [Scheme::Keyboard, Scheme::Controller] {
+            let r = row_rect(scheme, &[Act::Skip], ROW_BOTTOM).unwrap();
+            assert_eq!((r[1], r[3]), (299.0, 20.0));
+            assert!(r[2] < 60.0);
+        }
+    }
+
+    #[test]
     fn rail_sizes() {
         // 3 entries: 5 + 35 * 3 = 110 high, bottom 316, 42 wide at least.
         let r = rail_rect(Scheme::Controller, &[Act::Move("ud"), Act::Select(Confirm::E), Act::Quit], BOTTOM).unwrap();
         assert_eq!(r[3], 110.0);
         assert_eq!(r[1] + r[3], BOTTOM);
         assert!(r[2] >= 42.0);
-        assert_eq!(rail_rect(Scheme::Keyboard, &[Act::Next, Act::Skip], 266.0).unwrap()[3], 75.0);
+        assert_eq!(rail_rect(Scheme::Keyboard, &[Act::Continue, Act::Skip], 266.0).unwrap()[3], 75.0);
         assert!(rail_rect(Scheme::Keyboard, &[], BOTTOM).is_none());
     }
 
@@ -492,7 +560,7 @@ mod tests {
             Prompt::Keys(k) => k,
             _ => &[],
         };
-        for a in [Act::Select(Confirm::E), Act::Next, Act::Continue] {
+        for a in [Act::Select(Confirm::E), Act::Continue] {
             assert_eq!(keys(a), ["E"]);
             assert_eq!(prompt_w(a.prompt(Scheme::Keyboard)), 16.0);
         }

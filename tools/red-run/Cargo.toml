@@ -1,12 +1,14 @@
 [package]
 name = "red-run"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "Runs the recompiled game natively from the user's own .ipa (Phase 3)"
 
 [dependencies]
 red-analyze = { path = "../red-analyze" }
 serde_json = "1"
+# The .ipa's icon (iTunesArtwork, a JPEG) for the window and the shortcuts (icon.rs)
+jpeg-decoder = { version = "0.3", default-features = false }
 nibarchive = "0.1.0"
 plist = "1.8.0"
 # PNG read/write for replacement textures (already built for zip)

@@ -24,7 +24,7 @@ it yet, please report what you find.
 | Feature | Status |
 |---|---|
 | Native recompiled game: 17,085 game functions translated, from the title into the levels | ✅ Tested: every chapter loads and plays, with its cutscenes and Tyrant fights. ⚠️ The story hasn't been played from start to end by hand |
-| Sound effects and music | ✅ Tested |
+| Sound effects and music, without gaps or stutter | ✅ Tested |
 | Saves kept across restarts | ✅ Tested |
 | Full screen by default; **Alt+Enter** switches to a window; `--windowed` | ✅ Tested |
 | macOS: the system's own full screen (green button, or **Option+Return**); the game keeps running while the green button's menu is open | ✅ Tested. ⚠️ Going in with one and out with the other: not tested |
@@ -32,7 +32,8 @@ it yet, please report what you find.
 | Sharper picture: renders several times the game's 480 x 320, picked from your screen (1080p: 4x, M1 MacBook Air: 6x); `--scale=1..8` | ✅ Tested (about 60 frames a second on an M1 MacBook Air and a Steam Deck) |
 | **AI-upscaled menus, text and HUD:** made 4x larger on your own PC with Real-ESRGAN (bundled), one image at a time in the background while you play; each shows from the next start on | ✅ Tested |
 | Without a Vulkan graphics card, the port enlarges those images itself | ⚠️ Not tested |
-| The intro movie (the game's only movie), with sound, on every system; a key, button or click skips it | ✅ Tested. ⚠️ Its sound hasn't been checked by ear |
+| The intro movie (the game's only movie), with sound, on every system; a key, button or click skips it | ✅ Tested |
+| Windows: the game's icon (from your `.ipa`) on the window and the taskbar, and a Desktop and Start menu shortcut made at the first start (`--no-shortcut`: none) | ✅ Tested |
 
 ### Playing with mouse and keyboard, or a controller
 
@@ -42,7 +43,7 @@ it yet, please report what you find.
 | Mouse aim: the aim goes as far as the mouse moved, slow or fast, with the gun and the knife | ✅ Tested |
 | **Mouse Speed** in Settings, at the title and in the phone; the mouse also follows the game's Invert Y-Axis | ✅ Tested |
 | Turn around, and while aiming dodge and step, on Shift + W A S D or the D-pad | ✅ Tested |
-| Timed circles in cutscenes: W A S D, arrows, D-pad, left stick or a click; the key shows on the circle | ✅ Tested in two of the five levels that have them |
+| Timed circles in cutscenes: W A S D, arrows, D-pad, left stick or a click; the key shows on the circle; one sound for a hit, another for a wrong or late key | ✅ Tested in two of the five levels that have them |
 | Actions (open, climb, jump, take, struggle) on one key, shown on screen when the game offers them | ✅ Tested |
 | Controls picture on **F1** / View | ✅ Tested |
 | Steam Deck: the right trackpad turns the aim while L2 is held or the knife is out | ✅ Tested with simulated input. ⚠️ Not tested by hand, nor in Gaming Mode |
@@ -57,6 +58,8 @@ it yet, please report what you find.
 | Selection box on the menus (arrows / W A S D / D-pad / mouse); **E** or A goes on (**Enter** where Q / E turn pages), Esc, B or a right click goes back. Enter and Space work everywhere | ✅ Tested |
 | Quitting from the title asks first, with No selected | ✅ Tested |
 | Actions bar: what each key or button does on the screen | ✅ Tested |
+| Cutscenes: **Skip** shows (one slim row under the subtitles) and works only while the game's own skip arrow is up, with a click sound; the radio's Next and Skip have sounds too | ✅ Tested |
+| Memos: Q / E (LB / RB) turn the pages; the arrows and the D-pad too | ✅ Tested |
 | Phone: map, items, log, notes, key items and options with keys, controller and mouse | ✅ Tested |
 | Load Game, merchant, security keypad, memos, radio, results, "You Are Dead", Mercenary menus | ✅ Tested |
 | Achievements: the game's own 36, which the iOS game never shows. A popup at the bottom when you earn one, all of them under Extras > Achievements, and reported to [RecompLauncher](https://recomplauncher.com) when it starts the game | ⚠️ Tested with the game's own unlock call and a stand-in for the launcher; not yet with the real launcher |
@@ -83,6 +86,9 @@ or isn't the unedited game.
 
   `red-prepare` makes the `game` folder: a copy of your `.ipa`, maps, `rc_game.dll` (the recompiled game) and
   `textures/load` (the upscaled images, filled while you play). It's yours only: never share that folder.
+  On the first start, `red-run` adds a Desktop and a Start menu shortcut, "Resident Evil Degeneration
+  (Rust.Recomp.RED)", with the icon of your `.ipa` (the exe itself keeps a plain icon: the release holds
+  nothing of the game). The window and the taskbar show that icon too.
 - **macOS (Apple Silicon):** open `Rust.Recomp.RED-v<version>-macos-arm64.dmg`, drag **RE Degeneration** into
   Applications and open it. It asks for your `.ipa`, sets the game up and starts it; later starts go straight to the
   game. Setup needs Apple's Command Line Tools (`xcode-select --install` in Terminal). The app isn't signed by an Apple
@@ -130,6 +136,7 @@ on. They can also be given after the AppImage, e.g. `./Rust.Recomp.RED-...AppIma
 | `--no-movies` | skip the intro movie |
 | `--home=DIR` | save folder (default `build\home` in the folder you start it from) |
 | `--controller=N` | only controller N drives the game (0 = all) |
+| `--no-shortcut` | Windows: don't make the Desktop and Start menu shortcuts on the first start |
 
 ## Controls
 
@@ -150,7 +157,8 @@ on. They can also be given after the AppImage, e.g. `./Rust.Recomp.RED-...AppIma
 | Use an item instead of taking it | R | X (Switch: Y) |
 | Go on in menus | E, Enter, Space (Enter, Space where Q / E turn pages) | A |
 | Back in menus | Esc, Backspace, right click | B |
-| Skip a cutscene | Esc, Backspace | B |
+| Skip a cutscene (while its skip arrow is up) | Esc, Backspace (E, Enter too) | B (A too) |
+| Turn a memo's page | Q / E, arrows | LB / RB, D-pad |
 | Change page in menus | Q / E | LB / RB |
 | Phone's map: move / change floor | W A S D, arrows, mouse drag / + and - | left stick, D-pad / RT and LT |
 | Controls picture (Esc / B close it too) | F1 | View |

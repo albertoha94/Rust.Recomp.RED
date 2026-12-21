@@ -79,6 +79,8 @@ pub struct Audio {
     phase: f64,
     players: Vec<Player>,
     pub frames_out: u64,
+    /// Pump passes that found the output empty (the speakers ran dry).
+    pub dry: u64,
     pub peak: i16,
     pub log: Vec<String>,
 }
@@ -101,6 +103,7 @@ impl Audio {
             phase: 0.0,
             players: Vec::new(),
             frames_out: 0,
+            dry: 0,
             peak: 0,
             log: Vec::new(),
         }
@@ -258,6 +261,9 @@ pub fn pump(h: &mut Host, c: &mut Cpu) {
     }
     let Some(q) = h.audio.out.as_ref() else { return };
     let queued = q.size() / 4;
+    if queued == 0 && h.audio.frames_out > 0 {
+        h.audio.dry += 1;
+    }
     if queued >= TARGET {
         return;
     }
