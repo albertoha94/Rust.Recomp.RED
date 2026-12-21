@@ -27,6 +27,18 @@ pub fn render_scale() -> i32 {
     RENDER_SCALE.get().copied().unwrap_or(1)
 }
 
+/// What "Auto" picks on this screen, for the settings page.
+static AUTO: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(4);
+
+pub fn auto_now() -> i32 {
+    AUTO.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+fn auto_n(window: &Window) -> i32 {
+    let (dw, dh) = window.desktop_size();
+    auto_scale(dw, dh)
+}
+
 /// Enough scale for a full-screen picture on a `w` x `h` desktop: its 3:2
 /// picture height over the game's 320, rounded up (1080p: 4, 1440p: 5,
 /// 4K: 7), at most 8.
@@ -41,6 +53,8 @@ pub struct Gfx {
     strings: HashMap<u32, u32>,
     present_fbo: u32,
     present_tex: u32,
+    /// Options and the Recomp settings page fade into each other.
+    fade: CrossFade,
     /// Texture for the movie's pictures (movie.rs).
     movie_tex: u32,
     /// A movie covers the window: the game's own frames aren't shown.
@@ -143,8 +157,8 @@ pub enum Ui {
     /// Text in the game's menu font, at its size (gamefont.rs): left end and
     /// the line's middle, RGBA. A `Label` if the font isn't uploaded.
     Game((f32, f32), String, [f32; 4]),
-    /// The knob of the game's Settings sliders; true: the phone's.
-    Knob([f32; 4], bool),
+    /// The knob of the game's Settings sliders; true: the phone's; its opacity.
+    Knob([f32; 4], bool, f32),
 }
 
 impl Ui {
@@ -168,7 +182,7 @@ impl Ui {
             Ui::Ring(c, r0, r1, c0, c1) => Ui::Ring(c, r0, r1, f(c0), f(c1)),
             Ui::Across(r, a, b) => Ui::Across(r, f(a), f(b)),
             Ui::Game(o, t, c) => Ui::Game(o, t, f(c)),
-            Ui::Knob(r, p) => Ui::Knob(r, p),
+            Ui::Knob(r, p, k) => Ui::Knob(r, p, k * a),
         }
     }
 
@@ -192,7 +206,7 @@ impl Ui {
             Ui::Across(q, a, b) => Ui::Across(r(q), a, b),
             // (The font has one size.)
             Ui::Game(o, t, c) => Ui::Game(p(o), t, c),
-            Ui::Knob(q, t) => Ui::Knob(r(q), t),
+            Ui::Knob(q, t, a) => Ui::Knob(r(q), t, a),
         }
     }
 }
@@ -529,9 +543,9 @@ unsafe fn draw_ui(items: &[Ui]) {
                 gl::Disable(gl::BLEND);
                 gl::Disable(gl::TEXTURE_2D);
             }
-            Ui::Knob([x, y, w, h], phone) => {
+            Ui::Knob([x, y, w, h], phone, a) => {
                 let Some(tex) = crate::textures::knob_tex(*phone) else {
-                    draw_ui(&[Ui::Rect([*x, *y, *w, *h], [0.6, 0.65, 0.65, 1.0])]);
+                    draw_ui(&[Ui::Rect([*x, *y, *w, *h], [0.6, 0.65, 0.65, *a])]);
                     continue;
                 };
                 gl::Enable(gl::TEXTURE_2D);
@@ -540,7 +554,7 @@ unsafe fn draw_ui(items: &[Ui]) {
                 gl::Enable(gl::BLEND);
                 gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
                 // As the game tints it.
-                gl::Color4f(0.8, 0.8, 0.8, 1.0);
+                gl::Color4f(0.8, 0.8, 0.8, *a);
                 gl::Begin(gl::QUADS);
                 for (px, py, u, v) in [(*x, *y, 0.0, 0.0), (x + w, *y, 1.0, 0.0), (x + w, y + h, 1.0, 1.0), (*x, y + h, 0.0, 1.0)] {
                     gl::TexCoord2f(u, v);
@@ -819,13 +833,13 @@ impl Gfx {
         let mut window = Window::new("resident evil DEGENERATION (native)", ww, wh)?;
         let scale = std::env::var("RED_RENDER_SCALE").ok().and_then(|v| v.parse().ok());
         let scale = RENDER_SCALE.get().copied().or(scale).unwrap_or_else(|| {
-            let (dw, dh) = window.desktop_size();
-            auto_scale(dw, dh)
+            auto_n(&window)
         });
+        AUTO.store(auto_n(&window), std::sync::atomic::Ordering::Relaxed);
         let _ = RENDER_SCALE.set(scale.clamp(1, 8));
         println!("render scale: {}", render_scale());
         let ctx = GLES1OnGL2Context::new(&mut window)?;
-        let mut g = Gfx { window, ctx, strings: HashMap::new(), present_fbo: 0, present_tex: 0, movie_tex: 0, movie_on: false, rotation, frames: 0, extra: false, extra_frames: 0, pointer: None, pointer_live: false, focus: None, badges: Vec::new(), ui: Vec::new(), ui_for: UiFor::Menu, ui_notice: 0, scheme: crate::actions::Scheme::Keyboard, ui_prompt: 0..0, capture_next: false, captured: None };
+        let mut g = Gfx { window, ctx, strings: HashMap::new(), present_fbo: 0, present_tex: 0, fade: CrossFade::default(), movie_tex: 0, movie_on: false, rotation, frames: 0, extra: false, extra_frames: 0, pointer: None, pointer_live: false, focus: None, badges: Vec::new(), ui: Vec::new(), ui_for: UiFor::Menu, ui_notice: 0, scheme: crate::actions::Scheme::Keyboard, ui_prompt: 0..0, capture_next: false, captured: None };
         let desc = unsafe { g.gl().driver_description() };
         println!("OpenGL: {}", desc.replace('\n', ", "));
         Ok(g)
@@ -1122,6 +1136,12 @@ impl Gfx {
         under.extend(crate::achievements_ui::frame(self.frames));
         // Settings: the port's row, Mouse Speed.
         under.extend(crate::mouse_speed::frame(self.frames));
+        // Options: the port's entry, or its page with its box.
+        under.extend(crate::settings_ui::frame(self.frames));
+        let recomp = crate::settings_ui::drawn_in(self.frames);
+        if recomp == Some(true) {
+            focus = crate::settings_ui::focus();
+        }
         if crate::achievements_ui::page_drawn(self.frames) {
             // Extras' box, until input.rs has seen the page.
             focus = None;
@@ -1142,6 +1162,7 @@ impl Gfx {
         ui.extend(crate::achievements_ui::popup(h.ui.now(), place));
         let (capture, frames) = (self.capture_next, self.frames);
         let (mut fbo, mut tex) = (self.present_fbo, self.present_tex);
+        let (now, mut fade) = (h.ui.now(), std::mem::take(&mut self.fade));
         {
             let _g = self.gl(); // makes the context current; gl21 calls below use it
             use gl21 as gl;
@@ -1232,6 +1253,7 @@ impl Gfx {
                 gl::Disable(gl::TEXTURE_2D);
                 draw_overlay(focus, &badges);
             }
+            fade.frame(recomp, now, (ww, wh));
             // The menu pointer, over everything.
             if let Some(at) = pointer {
                 gl::LoadIdentity();
@@ -1266,6 +1288,7 @@ impl Gfx {
         }
         self.present_fbo = fbo;
         self.present_tex = tex;
+        self.fade = fade;
         // A screenshot is read from the back buffer before the swap: what the
         // front buffer holds after a swap is undefined (Mesa on Wayland gives
         // garbage; NVIDIA on Windows happened to keep the frame).
@@ -1283,6 +1306,66 @@ impl Gfx {
         self.swap();
         crate::frametime::frame(self.frames, started.elapsed().as_secs_f32() * 1000.0, now_for == Some(UiFor::Gameplay));
         self.frames += 1;
+    }
+}
+
+/// Options <-> the Recomp settings page: the picture as it was at the change
+/// is drawn over the new one, less and less. The game's rows go in one step,
+/// so nothing is ever drawn without either.
+#[derive(Default)]
+struct CrossFade {
+    /// The picture of the last frame, and the one going away.
+    last: u32,
+    from: u32,
+    /// Whether the page was in the last frame (None: neither).
+    page: Option<bool>,
+    since: Option<f64>,
+}
+
+impl CrossFade {
+    /// The window as drawn now, without the pointer. `page`: whether the page
+    /// is in it (None: another screen).
+    unsafe fn frame(&mut self, page: Option<bool>, now: f64, (ww, wh): (u32, u32)) {
+        use gl21 as gl;
+        let was = std::mem::replace(&mut self.page, page);
+        if page.is_none() {
+            self.since = None;
+            return;
+        }
+        if self.last == 0 {
+            gl::GenTextures(1, &mut self.last);
+            gl::GenTextures(1, &mut self.from);
+        }
+        if was.is_some() && was != page {
+            std::mem::swap(&mut self.last, &mut self.from);
+            self.since = Some(now);
+        }
+        let left = self.since.map_or(0.0, |t| 1.0 - (now - t) / crate::settings_ui::FADE) as f32;
+        gl::Viewport(0, 0, ww as _, wh as _);
+        if left > 0.0 {
+            gl::MatrixMode(gl::MODELVIEW);
+            gl::LoadIdentity();
+            gl::Enable(gl::TEXTURE_2D);
+            gl::BindTexture(gl::TEXTURE_2D, self.from);
+            gl::TexEnvi(gl::TEXTURE_ENV, gl::TEXTURE_ENV_MODE, gl::MODULATE as _);
+            gl::Enable(gl::BLEND);
+            gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
+            gl::Color4f(1.0, 1.0, 1.0, left);
+            gl::Begin(gl::QUADS);
+            for (u, v) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)] {
+                gl::TexCoord2f(u, v);
+                gl::Vertex2f(u * 2.0 - 1.0, v * 2.0 - 1.0);
+            }
+            gl::End();
+            gl::Disable(gl::BLEND);
+            gl::Disable(gl::TEXTURE_2D);
+        } else {
+            self.since = None;
+        }
+        gl::BindTexture(gl::TEXTURE_2D, self.last);
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MIN_FILTER, gl::LINEAR as _);
+        gl::TexParameteri(gl::TEXTURE_2D, gl::TEXTURE_MAG_FILTER, gl::LINEAR as _);
+        gl::CopyTexImage2D(gl::TEXTURE_2D, 0, gl::RGB, 0, 0, ww as _, wh as _, 0);
     }
 }
 
@@ -2057,6 +2140,7 @@ unsafe fn draw_triangles(g: &mut dyn GLES, t: &[u16]) {
     g.DrawElements(gles11::TRIANGLES, t.len() as i32, gles11::UNSIGNED_SHORT, t.as_ptr() as *const _);
     restore_fog(g, fog);
 }
+
 
 // ---- RED_GLDEBUG=1: one line per distinct draw (vertex pointer, count) with
 // the bounding box of the vertices its indices use, to find broken geometry.

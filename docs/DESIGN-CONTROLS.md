@@ -66,6 +66,18 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
   The memo's Previous, Next and Close are one row at the bottom ("Use the bottom row"): labels under the game's arrow places crossed the
   first line of four-line pages; no page in any language has more than four.
   Built 2026-12-16 (`round.rs`, `shop.rs`, `keypad.rs`, `notes.rs`, `menus.rs`).
+- **Recomp settings** (the user, 2026-12-20: "Create a screen like that for this project as well with the same settings, if any
+  is missing add it"; mocks approved 2026-12-21 with four decisions):
+  - the entry is called **"Recomp settings"**, as in RE4, in Options at the title and in the phone;
+  - **layout A**: at the title it takes the place of "Get more" (the App Store's link), which is not drawn and takes no click.
+    In the phone it is the second row, and the six rows are 34 high;
+  - a **Laser color** row was added for RE:D: red (the game's), blue, green, yellow;
+  - the rail says **"Adjust"** for left / right on every row.
+
+  The page looks like the game's own Settings where it opens. Rows: Full screen, Graphics, Sharpness, Laser color, Overall
+  volume, Reset to defaults. No Frame rate row (the game already draws 60 a second). Mouse Speed stays in the game's Settings,
+  and Reset doesn't touch it. What is set outside the game (command line, RecompLauncher, options.txt) wins: its row is dimmed,
+  says where it was set, and the box skips it. F1 unchanged (gameplay keys only). Built 2026-12-21 (`settings_ui.rs`).
 - **The controls picture follows every gameplay key** (the user, 2026-12-14: "New keys are being added so remember to update the
   controllers screen ... always consider the controllers screen when adding new keys"): whoever adds, moves or removes a
   key updates it in the same change, for keyboard and mouse and every controller kind (`tools/controls-art/gen_red.py`),
@@ -140,6 +152,7 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
 | Controls picture | F1 (Esc closes) | View (B closes) | Create | Minus | View |
 | Menus: select / back | E (not where it pages), Enter, Space, left click / Esc, Backspace, right click | A / B | Cross / Circle | A / B | A / B |
 | Settings: a slider a level down / up | Left / Right, A / D; mouse drag | D-pad, left stick | D-pad, left stick | D-pad, left stick | D-pad, left stick |
+| Recomp settings: change / flip the switch, press Reset / back to Options | Left / Right, A / D, click, wheel, slider drag / E, Enter, Space / Esc, Backspace, right click, a click outside the rows (Tab closes the phone) | D-pad, left stick / A / B (Y, Menu close the phone) | the same / Cross / Circle (Triangle, Options) | the same / A / B (X, Plus) | the same / A / B (Y, Menu) |
 | Story, cutscene, radio | E, Enter, Space next, Esc skip | A / B | Cross / Circle | A / B | A / B |
 | (nothing) | | B in gameplay | Circle | B | B |
 

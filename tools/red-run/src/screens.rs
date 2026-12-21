@@ -237,7 +237,8 @@ pub static OPTIONS: Screen = Screen {
     buttons: &[
         b("Settings", 240.0, 124.0, 220.0, 36.0),
         b("Language", 240.0, 165.0, 220.0, 36.0),
-        b("Get more", 240.0, 205.0, 220.0, 36.0),
+        // The port's own, in the place of "Get more" (settings_ui.rs).
+        b(crate::settings_ui::NAME, 240.0, 204.4, 220.0, 36.0),
         b("Delete High Scores", 240.0, 244.0, 220.0, 36.0),
         b("Delete Save Data", 240.0, 285.0, 220.0, 36.0).when(Cond::LoadGame),
     ],
@@ -265,6 +266,11 @@ pub static EXTRAS: Screen = Screen {
 
 /// Extras > Achievements, the port's own page (achievements_ui.rs).
 pub static ACHIEVEMENTS: Screen = Screen { name: "achievements", kind: Kind::Menu, buttons: &[], back: None, next: None, pages: None, adjust: false };
+
+/// Options > Recomp settings, the port's own page (settings_ui.rs), at the
+/// title and in the phone.
+pub static RECOMP: Screen = Screen { name: "recomp settings", kind: Kind::Menu, buttons: &[], back: None, next: None, pages: None, adjust: true };
+pub static PHONE_RECOMP: Screen = Screen { name: "phone: recomp settings", kind: Kind::Menu, buttons: &[], back: None, next: None, pages: None, adjust: true };
 
 /// The phone's pages, turned by the arrows at the top; the X at the bottom
 /// left closes the phone (Back). gamestate.rs says which page is up.
@@ -365,11 +371,13 @@ pub static PHONE_OPTIONS: Screen = Screen {
     name: "phone: options",
     kind: Kind::Menu,
     buttons: &[
-        b("Settings", 240.0, 108.0, 380.0, 38.0),
-        b("Delete High Scores", 240.0, 148.0, 380.0, 38.0),
-        b("End game", 240.0, 188.0, 380.0, 38.0),
-        b("Quit game", 240.0, 228.0, 380.0, 38.0),
-        b("Resume game", 240.0, 268.0, 380.0, 38.0),
+        // 34 high, for the port's row (settings_ui.rs).
+        b("Settings", 240.0, 104.5, 380.0, 32.0),
+        b(crate::settings_ui::NAME, 240.0, 138.5, 380.0, 32.0),
+        b("Delete High Scores", 240.0, 172.5, 380.0, 32.0),
+        b("End game", 240.0, 206.5, 380.0, 32.0),
+        b("Quit game", 240.0, 240.5, 380.0, 32.0),
+        b("Resume game", 240.0, 274.5, 380.0, 32.0),
     ],
     back: Some(PHONE_CLOSE),
     next: None,

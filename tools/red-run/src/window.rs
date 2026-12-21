@@ -104,6 +104,9 @@ pub struct Window {
     relative: bool,
     /// The system cursor is shown (`set_cursor`).
     cursor: bool,
+    /// Full screen now (macOS, Linux: asked for; the system may still be
+    /// turning).
+    full: bool,
     /// Full screen: the window's place and size before it (x, y, w, h).
     windowed_rect: Option<(i32, i32, u32, u32)>,
     /// Keys and clicks Steam makes from a controller that is open here too
@@ -145,10 +148,13 @@ impl Window {
                 window.set_icon(sf);
             }
         }
-        let mut w = Window { _sdl: sdl, video_ctx, window, events, controllers, pads: Vec::new(), quit: false, alt_enter: None, relative: false, cursor: true, windowed_rect: None, steam_kbm: crate::steam_kbm::SteamKbm::new(), trackpad: Default::default(), opened: std::time::Instant::now() };
+        let mut w = Window { _sdl: sdl, video_ctx, window, events, controllers, pads: Vec::new(), quit: false, alt_enter: None, relative: false, cursor: true, full: false, windowed_rect: None, steam_kbm: crate::steam_kbm::SteamKbm::new(), trackpad: Default::default(), opened: std::time::Instant::now() };
         // RED_HIDDEN_FULL: a hidden window at full screen's size, to check
-        // the picture and the mouse without showing it.
-        let full = if hidden() { std::env::var_os("RED_HIDDEN_FULL").is_some() } else { !WINDOWED.get().copied().unwrap_or(false) };
+        // the picture and the mouse without showing it (with RED_SETTINGS
+        // unless the settings start in a window).
+        let windowed = WINDOWED.get().copied().unwrap_or(false);
+        let env = |n: &str| std::env::var_os(n).is_some();
+        let full = if hidden() { env("RED_HIDDEN_FULL") && !(windowed && env("RED_SETTINGS")) } else { !windowed };
         if full {
             // Borderless, at the desktop's own resolution (no mode change).
             w.toggle_fullscreen();
@@ -179,6 +185,17 @@ impl Window {
     /// The context must belong to this window.
     pub unsafe fn make_gl_context_current(&self, gl_ctx: &GLContext) {
         self.window.gl_make_current(&gl_ctx.0).unwrap();
+    }
+
+    /// Full screen, or on the way there.
+    pub fn fullscreen(&self) -> bool {
+        self.full
+    }
+
+    pub fn set_fullscreen(&mut self, on: bool) {
+        if on != self.full {
+            self.toggle_fullscreen();
+        }
     }
 
     pub fn swap_window(&self) {
@@ -311,6 +328,11 @@ impl Window {
                     out.push(Input::Key(k, false, keymod.intersects(Mod::LSHIFTMOD | Mod::RSHIFTMOD)))
                 }
                 Event::Window { win_event: WindowEvent::MouseLeave, .. } => out.push(Input::Leave),
+                // The Mac's green button, a window manager's key: the same
+                // state as Alt+Enter's.
+                Event::Window { win_event: e @ (WindowEvent::EnterFullscreen | WindowEvent::LeaveFullscreen), .. } if !cfg!(windows) => {
+                    self.full = matches!(e, WindowEvent::EnterFullscreen);
+                }
                 Event::Window { win_event: WindowEvent::FocusGained, .. } => out.push(Input::Focus(true)),
                 Event::Window { win_event: WindowEvent::FocusLost, .. } => out.push(Input::Focus(false)),
                 Event::GamepadAdded { which, .. } => added.push(which),
@@ -462,14 +484,16 @@ impl Window {
     pub fn toggle_fullscreen(&mut self) {
         #[cfg(not(windows))]
         if !hidden() {
-            let on = self.window.fullscreen_state() != sdl3::video::FullscreenType::Off;
-            if let Err(e) = self.window.set_fullscreen(!on) {
-                println!("window: full screen switch failed: {e}");
+            // (Asked again while a Mac is still turning, SDL does it after that.)
+            match self.window.set_fullscreen(!self.full) {
+                Ok(_) => self.full = !self.full,
+                Err(e) => println!("window: full screen switch failed: {e}"),
             }
             return;
         }
         use sdl3::video::WindowPos::Positioned;
         if let Some((x, y, w, h)) = self.windowed_rect.take() {
+            self.full = false;
             self.window.set_bordered(true);
             let _ = self.window.set_size(w, h);
             self.window.set_position(Positioned(x), Positioned(y));
@@ -482,6 +506,7 @@ impl Window {
         let (x, y) = self.window.position();
         let (w, h) = self.window.size();
         self.windowed_rect = Some((x, y, w, h));
+        self.full = true;
         let (fx, fy, fw, fh) = full_rect(r.x(), r.y(), r.width(), r.height());
         self.window.set_bordered(false);
         let _ = self.window.set_size(fw, fh);

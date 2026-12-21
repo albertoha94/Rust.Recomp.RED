@@ -70,6 +70,7 @@ use crate::hud;
 use crate::notice;
 use crate::palette::{rgba, ACCENT, ACCENT_HI, BODY, INK, WHITE};
 use crate::screens::{Btn, Kind, Screen};
+use crate::settings::{self, Key};
 use crate::touch;
 use crate::window::Input;
 use crate::{Cpu, Host};
@@ -273,6 +274,10 @@ struct State {
     bar_grip: Option<f32>,
     /// Settings' Mouse Speed is dragged.
     speed_drag: bool,
+    /// The Recomp settings page (settings_ui.rs), and whether the window was
+    /// full screen in the last pass.
+    page: Page,
+    full: Option<bool>,
     /// How far the save list was scrolled on the last pass.
     list_scroll: i32,
     /// Items: where a press on the selected row went down (window units).
@@ -1720,7 +1725,8 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         // it is let go.
         let held = |k: Option<Kind>| matches!(k, Some(Kind::Round | Kind::Credits | Kind::Unlocked));
         let page = crate::screens::ACHIEVEMENTS.name;
-        if name == Some(page) || s.screen == Some(page) || matches!(s.screen, Some("take" | "dead" | "results")) || held(kind) || s.held_screen {
+        let ours = |n: Option<&str>| n.is_some_and(|n| n == page || n == crate::screens::RECOMP.name || n == crate::screens::PHONE_RECOMP.name);
+        if ours(name) || ours(s.screen) || matches!(s.screen, Some("take" | "dead" | "results")) || held(kind) || s.held_screen {
             s.stale_keys = s.keys.clone();
             s.stale_pad = s.pad.clone();
         }
@@ -1733,12 +1739,22 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         }
         s.held_screen = held(kind);
         let from_page = s.screen == Some(page) && is(&crate::screens::EXTRAS);
+        let from_recomp = ours(s.screen) && (is(&crate::screens::OPTIONS) || is(&crate::screens::PHONE_OPTIONS));
+        if scr.is_some_and(is_recomp) || from_recomp {
+            s.all_stale();
+            s.stale_stick = dead_zone(s.stick) != (0.0, 0.0);
+            s.page = Page::default();
+            s.wheel = 0;
+            s.hover = None;
+        }
         s.screen = name;
         s.focus = if confirm_dialog {
             // Yes / No: never on Yes by itself.
             list.last().map(|b| b.name)
         } else if from_page {
             Some(crate::achievements_ui::NAME)
+        } else if from_recomp {
+            Some(crate::settings_ui::NAME)
         } else {
             let start = crate::menus::start().filter(|_| own_rows).and_then(|n| list.iter().find(|b| b.name == n));
             start.or(list.iter().find(|b| crate::screens::enabled(b))).or(list.first()).map(|b| b.name)
@@ -1830,6 +1846,10 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     }
     if is(&crate::screens::ACHIEVEMENTS) {
         achievements_page(h, s, frame, now, pointer);
+        return;
+    }
+    if scr.is_some_and(is_recomp) {
+        recomp_page(h, s, frame, now, pointer);
         return;
     }
     // A cutscene with timed circles: no Next / Skip (it can't be skipped);
@@ -1977,6 +1997,7 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
                     }
                 }
                 _ if b.name == crate::achievements_ui::NAME => open_achievements(),
+                _ if b.name == crate::settings_ui::NAME => open_recomp(h, s),
                 // A slider of the port's: Left / Right only, as the game's.
                 _ if b.name == crate::mouse_speed::NAME => {}
                 // The phone's lists: chosen in the game itself (phone.rs).
@@ -2155,6 +2176,232 @@ fn achievements_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer:
         page::close();
     }
     let mut ui = actions::rail(s.scheme, &[Act::Scroll, Act::Page, Act::Back], actions::BOTTOM);
+    let notice_at = ui.len();
+    ui.extend(notice::frame(now, pads(h)));
+    crate::menus::built(None, None);
+    show(h, s, ui, notice_at, UiFor::Menu, None, 0..0, pointer);
+}
+
+/// The Recomp settings page's input.
+#[derive(Default)]
+struct Page {
+    /// The row with the box.
+    sel: Option<usize>,
+    /// A click on it (outside the picture: -1).
+    press: Option<(f32, f32)>,
+    /// The slider's knob is held.
+    drag: bool,
+    /// Left / right as last pass, when it repeats, and one held through a
+    /// move of the box: nothing until it is let go.
+    way: i32,
+    next: f64,
+    spent: bool,
+    /// When the slider last sounded.
+    sounded: f64,
+    /// A went down with the right stick's pointer up (the press hides it).
+    pointed: bool,
+}
+
+/// The slider sounds at most this often while it is held or dragged (s).
+const SLIDER_SOUND: f64 = 0.15;
+
+fn is_recomp(x: &Screen) -> bool {
+    std::ptr::eq(x, &crate::screens::RECOMP) || std::ptr::eq(x, &crate::screens::PHONE_RECOMP)
+}
+
+/// The page opens on the game's next step.
+fn open_recomp(h: &Host, s: &State) {
+    crate::sound::play(crate::sound::SELECT);
+    let view = recomp_view(h);
+    crate::settings_ui::build(&view, view.first(), s.scheme == Scheme::Controller, crate::settings_ui::in_phone());
+    crate::settings_ui::open();
+}
+
+/// The settings as the page shows them now.
+fn recomp_view(h: &Host) -> crate::settings_ui::View {
+    crate::settings_ui::View::now(h.gfx.as_ref().is_some_and(|g| g.window.fullscreen()), actions::gaming_mode(), crate::gfx::auto_now())
+}
+
+/// A setting gets another value, used at once where it can be. False: it has
+/// it already.
+fn choose(h: &mut Host, key: Key, value: i32, now: f64) -> bool {
+    if key == Key::FullScreen {
+        // (`note_full_screen` keeps it, as for Alt+Enter.)
+        let Some(g) = h.gfx.as_mut().filter(|g| g.window.fullscreen() != (value != 0)) else { return false };
+        g.window.set_fullscreen(value != 0);
+        return true;
+    }
+    if !settings::set(key, value, now) {
+        return false;
+    }
+    match key {
+        Key::Laser => crate::laser::choose(value),
+        Key::Volume => h.audio.volume = value as u32,
+        Key::FullScreen | Key::Graphics | Key::Sharpness => {}
+    }
+    true
+}
+
+/// The window went to full screen or back, however it was asked: the settings
+/// keep it (not when a start option has it, nor in Gaming Mode).
+fn note_full_screen(h: &Host, s: &mut State, now: f64) {
+    let Some(full) = h.gfx.as_ref().map(|g| g.window.fullscreen()) else { return };
+    if s.full.is_some_and(|was| was != full) && !actions::gaming_mode() {
+        settings::set(Key::FullScreen, full as i32, now);
+    }
+    s.full = Some(full);
+}
+
+/// The Recomp settings page (mocks approved 2026-12-21). Up / Down move the
+/// box, Left / Right change the row it is on, E (A) flips the switch and
+/// presses Reset; the mouse works the parts themselves. Esc, B, a right click
+/// or a click outside the rows goes back to Options.
+fn recomp_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool) {
+    use crate::settings_ui::{self as page, Part, RESET, VOLUME};
+    let phone = page::in_phone();
+    let view = recomp_view(h);
+    if !s.page.sel.is_some_and(|r| view.enabled(r)) {
+        s.page.sel = view.first();
+        s.page.spent = true;
+    }
+    let was = s.page.sel;
+    let (mut leave, mut reset, mut dud) = (false, false, false);
+    // A row to another value, and whether that was a press (not held on).
+    let mut to: Option<(usize, i32, bool)> = None;
+    // The pointer over a row that can be changed (only while it moves).
+    if let Some(r) = s.hover.take().filter(|_| !s.page.drag).and_then(|p| page::row_at(p, phone)).filter(|&r| view.enabled(r)) {
+        s.page.sel = Some(r);
+    }
+    // Up and down win over left and right, and moving never changes a value.
+    let (x, y) = menu_dir(s);
+    s.page.spent = x != 0 && (s.page.spent || y != 0 || s.page.sel != was);
+    let fresh = y != 0 && s.nav_dir != (0, y);
+    if fresh || (y != 0 && now >= s.nav_next) {
+        s.nav_next = now + if fresh { NAV_DELAY } else { NAV_REPEAT };
+        s.cursor = false;
+        match s.page.sel.and_then(|r| view.next(r, y)) {
+            Some(r) => s.page.sel = Some(r),
+            None => dud = fresh,
+        }
+    }
+    s.nav_dir = (0, y);
+    let x = if s.page.spent { 0 } else { x };
+    let fresh = x != 0 && x != s.page.way;
+    s.page.way = x;
+    if let Some(r) = s.page.sel.filter(|&r| fresh || (x != 0 && r == VOLUME && now >= s.page.next)) {
+        s.page.next = now + if fresh { NAV_DELAY } else { NAV_REPEAT };
+        s.cursor = false;
+        if r != RESET {
+            to = Some((r, view.stepped(r, x), fresh));
+        } else {
+            dud = true;
+        }
+    }
+    let notches = std::mem::take(&mut s.wheel);
+    if let Some(r) = s.mouse_at.filter(|_| notches != 0 && s.cursor).and_then(|p| page::row_at(p, phone)).filter(|&r| r != 0 && r != RESET && view.enabled(r)) {
+        s.page.sel = Some(r);
+        to = Some((r, view.stepped(r, notches), true));
+    }
+    // A click; the controller's pointer clicks what it is on with A.
+    let confirm = down(s, confirm_keys(Confirm::E), &[Button::A]);
+    let confirm = pressed(s, "confirm", confirm);
+    let pointed = std::mem::take(&mut s.page.pointed);
+    let under = s.mouse_at.filter(|_| confirm && pointed).filter(|&p| page::row_at(p, phone).is_some_and(|r| page::part_at(r, p, phone).is_some()));
+    if under.is_some() {
+        s.cursor = true;
+    }
+    if let Some(p) = s.page.press.take().or(under) {
+        match page::row_at(p, phone) {
+            None => leave = true,
+            Some(r) if !view.enabled(r) => dud = true,
+            Some(r) => {
+                s.page.sel = Some(r);
+                match page::part_at(r, p, phone) {
+                    Some(Part::Arrow(n)) => to = Some((r, view.stepped(r, n), true)),
+                    Some(Part::Side(v)) if v != view.values[r] => to = Some((r, v, true)),
+                    Some(Part::Track) if under.is_some() => to = Some((r, page::volume_at(p.0, phone), true)),
+                    Some(Part::Track) => s.page.drag = true,
+                    Some(Part::Reset) => reset = true,
+                    _ => {}
+                }
+            }
+        }
+    } else if confirm {
+        s.cursor = false;
+        match s.page.sel {
+            Some(0) => to = Some((0, 1 - view.values[0], true)),
+            Some(RESET) => reset = true,
+            _ => {}
+        }
+    }
+    if let Some(p) = s.mouse_at.filter(|_| s.page.drag) {
+        s.page.sel = Some(VOLUME);
+        to = Some((VOLUME, page::volume_at(p.0, phone), false));
+    }
+    if s.page.sel != was {
+        crate::sound::play(crate::sound::HIGHLIGHT);
+    }
+    if reset {
+        log_input(|| format!("menu: settings back to their defaults, frame {frame}"));
+        crate::sound::play(crate::sound::SELECT);
+        for (r, key) in settings::KEYS.into_iter().enumerate() {
+            if view.resets(r) {
+                choose(h, key, key.default(), now);
+            }
+        }
+        s.page.sel = view.first();
+        s.page.spent = true;
+    } else if let Some((r, v, press)) = to {
+        if v == view.values[r] {
+            dud |= press;
+        } else if choose(h, settings::KEYS[r], v, now) {
+            log_input(|| format!("menu: {:?} {v}, frame {frame}", settings::KEYS[r]));
+            if r == 0 {
+                crate::sound::play(crate::sound::SELECT);
+            } else if r != VOLUME || press || now - s.page.sounded >= SLIDER_SOUND {
+                s.page.sounded = now;
+                crate::sound::play(crate::sound::HIGHLIGHT);
+            }
+        }
+    }
+    if dud {
+        crate::sound::play(crate::sound::DUD);
+    }
+    // Tab (Y, Start) closes the phone, as on the game's own Settings.
+    let shut = phone && {
+        let on = down(s, &[K::Tab], &phone_buttons());
+        pressed(s, "shut", on)
+    };
+    let back = down(s, &[K::Escape, K::Backspace], &[Button::B]);
+    leave |= pressed(s, "back", back) | std::mem::take(&mut s.right_click);
+    if leave || shut {
+        log_input(|| format!("menu: recomp settings closed, frame {frame}"));
+        if shut {
+            s.closing = Some((crate::screens::PHONE_RECOMP.name, frame));
+        } else {
+            crate::sound::play(crate::sound::BACK);
+        }
+        settings::write_now();
+        page::close();
+    }
+    let view = recomp_view(h);
+    if !s.page.sel.is_some_and(|r| view.enabled(r)) {
+        s.page.sel = view.first();
+    }
+    let sel = s.page.sel;
+    page::build(&view, sel, s.scheme == Scheme::Controller, phone);
+    let mut acts = Vec::new();
+    if view.several() {
+        acts.push(Act::Move("ud"));
+    }
+    if sel.is_some_and(|r| r != RESET) {
+        acts.push(Act::Adjust);
+    }
+    if matches!(sel, Some(0 | RESET)) {
+        acts.push(Act::Select(Confirm::E));
+    }
+    acts.push(Act::Back);
+    let mut ui = actions::rail(s.scheme, &acts, actions::BOTTOM);
     let notice_at = ui.len();
     ui.extend(notice::frame(now, pads(h)));
     crate::menus::built(None, None);
@@ -2388,6 +2635,7 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
             }
             Input::Pad(b, true) => {
                 INPUT_LOG.lock().unwrap().buttons += 1;
+                s.page.pointed = b == Button::A && s.cursor && s.by_stick;
                 s.cursor = false;
                 notice::used(Scheme::Controller, now);
                 log_input(|| format!("controller {b:?} down, frame {frame}"));
@@ -2470,7 +2718,11 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                 notice::used(Scheme::Keyboard, now);
                 let at = touch::window_to_landscape(h, x, y);
                 if !in_game && !captured {
-                    s.hover = at;
+                    // (Letting go is no move: the page a click opened keeps
+                    // its box on the first row.)
+                    if p != 3 {
+                        s.hover = at;
+                    }
                     s.mouse_at = at;
                     s.cursor = true;
                     s.by_stick = false;
@@ -2501,6 +2753,14 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                     }
                     continue;
                 }
+                // The port's settings page takes them all (the game's rows
+                // under it none).
+                if p != 3 && s.quit.is_none() && gamestate::screen(frame).is_some_and(is_recomp) {
+                    if p == 0 {
+                        s.page.press = Some(at.unwrap_or((-1.0, -1.0)));
+                    }
+                    continue;
+                }
                 // The Story scores: the game would select an empty row too and
                 // leave it red (2026-12-16), so it gets no touch on the list.
                 if !in_game && s.quit.is_none() && p == 0 {
@@ -2519,6 +2779,7 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                     s.arrow = None;
                     s.bar_grip = None;
                     s.speed_drag = false;
+                    s.page.drag = false;
                     if let (Some(d), Some(a)) = (s.row_press.take(), at) {
                         if (d.0 - a.0).abs() < 6.0 && (d.1 - a.1).abs() < 6.0 && gamestate::screen(frame).is_some_and(crate::phone::is_list_screen) {
                             log_input(|| format!("menu: click the selected item, frame {frame}"));
@@ -2567,6 +2828,9 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                 } else if p == 0 && is(&crate::screens::EXTRAS) && at.is_some_and(|a| crate::screens::EXTRAS.buttons.iter().any(|b| b.name == crate::achievements_ui::NAME && inside(b.rect, a))) {
                     log_input(|| format!("menu: click {}, frame {frame}", crate::achievements_ui::NAME));
                     open_achievements();
+                } else if p == 0 && at.is_some_and(|a| (is(&crate::screens::OPTIONS) && inside(crate::settings_ui::TITLE_ENTRY, a)) || (is(&crate::screens::PHONE_OPTIONS) && inside(crate::settings_ui::PHONE_ENTRY, a))) {
+                    log_input(|| format!("menu: click {}, frame {frame}", crate::settings_ui::NAME));
+                    open_recomp(h, s);
                 } else if let Some(i) = at.filter(|_| p == 0 && is(&crate::screens::RADIO)).and_then(|a| crate::take::radio_at(a, frame)) {
                     let r = &crate::screens::RADIO;
                     if let Some(b) = if i == crate::take::SKIP { r.back } else { r.next } {
@@ -2624,6 +2888,7 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                 s.unfocused = !on;
                 if !on {
                     s.cursor = false;
+                    s.page.drag = false;
                     // Nothing stays held while another window has the keys.
                     s.keys.clear();
                     s.pad.clear();
@@ -2712,6 +2977,8 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
         s.closing = None;
     }
     crate::menus::built(None, None);
+    note_full_screen(h, s, now);
+    crate::settings::tick(now);
     gameplay(h, c, s, frame, in_game);
     if c.halt != 0 {
         return;

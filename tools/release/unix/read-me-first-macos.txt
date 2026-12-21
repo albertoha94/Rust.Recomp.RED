@@ -26,15 +26,15 @@ Your game, its upscaled images and setup log (prepare.log) are kept in
 in ~/Library/Application Support/Rust.Recomp.RED/home. Delete that folder
 to start over with another copy.
 
-Options (sharpness, window, sound) are in a text file the app makes the first time you open it:
+Settings (full screen, graphics, sharpness, laser color, volume) are in the
+game: Options > Recomp settings, at the title and in the phone.
 
-    ~/Library/Application Support/Rust.Recomp.RED/options.txt
+Versions 1.0 and 1.1 made a text file for them,
+~/Library/Application Support/Rust.Recomp.RED/options.txt. It is still read, and
+what is switched on in it wins over the page. Delete it to set everything in the
+game.
 
-In Finder choose Go > Go to Folder, paste that line, and open the file with
-TextEdit. Delete the # in front of an option to switch it on, save, and start
-the game again. Updates never change this file.
-
-The same options can be passed from Terminal, where they win over the file:
+Options can be passed from Terminal too, where they win over both:
 
     "/Applications/RE Degeneration.app/Contents/MacOS/red-launcher" --windowed --scale=3
 

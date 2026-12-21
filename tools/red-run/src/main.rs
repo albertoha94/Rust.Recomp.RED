@@ -69,9 +69,12 @@ mod mouse_speed;
 mod shop;
 mod keypad;
 mod launcher;
+mod laser;
 mod lzma;
 mod notes;
 mod screens;
+mod settings;
+mod settings_ui;
 mod sliders;
 mod sound;
 mod action;
@@ -439,20 +442,16 @@ fn main() {
     // game; 0 = all of them.
     let controller: Option<u32> = args.iter().find_map(|a| a.strip_prefix("--controller=")?.parse().ok());
     args.retain(|a| !a.starts_with("--controller="));
-    // --windowed: start in a window (default: full screen). Test runs
-    // (--frames) always start windowed.
-    let _ = window::WINDOWED.set(args.iter().any(|a| a == "--windowed") || frames.is_some());
-    args.retain(|a| a != "--windowed");
+    // The Recomp settings' start options (settings.rs): --fullscreen and
+    // --windowed, --textures=upscaled|original, --scale=auto|1..8 (the game
+    // draws N times its 480 x 320; auto: from the desktop size, 1080p: 4),
+    // --laser=red|blue|green|yellow, --volume=0..100.
+    let launcher_run = std::env::var("RECOMPLAUNCHER").is_ok_and(|v| v == "1");
+    let mut given = settings::take_args(&mut args, launcher_run);
     // --hidden (or RED_HIDDEN=1): the window is never shown and never takes
     // the focus or the mouse (scripted test runs in the background).
     let _ = window::HIDDEN.set(args.iter().any(|a| a == "--hidden") || std::env::var_os("RED_HIDDEN").is_some_and(|v| v == "1"));
     args.retain(|a| a != "--hidden");
-    // --scale=N: the game draws N times its 480 x 320 (sharper picture);
-    // default: picked from the desktop size (1080p: 4). --scale=1 = original.
-    if let Some(n) = args.iter().find_map(|a| a.strip_prefix("--scale=")?.parse::<i32>().ok()) {
-        let _ = gfx::RENDER_SCALE.set(n.clamp(1, 8));
-    }
-    args.retain(|a| !a.starts_with("--scale="));
     let _ = window::NO_PADS.set(window::hidden() && controller.is_none() && !window::test_pad::wanted());
     let _ = window::ONLY_PAD.set(controller.filter(|&n| n > 0).map(|n| n as usize - 1));
     let scripted = args.iter().any(|a| ["--tap=", "--hold=", "--key=", "--control="].iter().any(|s| a.starts_with(s)));
@@ -503,7 +502,6 @@ fn main() {
     // (icon.rs), not for scripted or hidden runs or with --no-shortcut. Not
     // under RecompLauncher (RECOMPLAUNCHER=1): it makes its own shortcuts,
     // and a game it looks after writes nothing outside its folder.
-    let launcher_run = std::env::var("RECOMPLAUNCHER").is_ok_and(|v| v == "1");
     let no_shortcut = args.iter().any(|a| a == "--no-shortcut");
     args.retain(|a| a != "--no-shortcut");
     // --no-movies: skip the intro movie at once (scripted runs; movie.rs).
@@ -543,16 +541,36 @@ fn main() {
     } else {
         build
     };
-    textures::init(&build, dump_textures, upscale);
-    esrgan::init(&build);
+    // The default home lives inside that build folder.
+    let home = if home == PathBuf::from("build/home") { build.join("home") } else { home };
+    // What the settings page chose last time, unless a start option says
+    // otherwise. Test runs (--frames, scripted, hidden) neither read nor write
+    // it, except with RED_SETTINGS=1; without it --frames runs start windowed.
+    let watched = frames.is_none() && !shot_run && !scripted && !window::hidden();
+    let asked = std::env::var_os("RED_SETTINGS").is_some_and(|v| v == "1");
+    if frames.is_some() && !asked {
+        given[0] = Some((0, settings::From::Start));
+    }
+    settings::start((watched || asked).then_some(&home), given);
+    // (A window chosen in the Deck's Desktop Mode doesn't count in Gaming Mode.)
+    let kept = settings::given(settings::Key::FullScreen).is_none() && actions::gaming_mode();
+    let _ = window::WINDOWED.set(settings::value(settings::Key::FullScreen) == 0 && !kept);
+    let scale = settings::value(settings::Key::Sharpness);
+    if scale != 0 {
+        let _ = gfx::RENDER_SCALE.set(scale);
+    }
+    laser::choose(settings::value(settings::Key::Laser));
+    let original = settings::value(settings::Key::Graphics) == 1;
+    textures::init(&build, dump_textures, upscale && !original, !original);
+    if !original {
+        esrgan::init(&build);
+    }
     if let Err(e) = game::load(&build) {
         eprintln!("{e}");
         std::process::exit(1);
     }
     // Hooks and RED_TRACE_FN marks go into the game's coverage table (needs the game loaded).
     trace_setup();
-    // The default home lives inside that build folder.
-    let home = if home == PathBuf::from("build/home") { build.join("home") } else { home };
     let list = build.join("recomp/images.json");
     let images: Vec<serde_json::Value> =
         serde_json::from_str(&std::fs::read_to_string(&list).unwrap_or_else(|e| panic!("{}: {e} (run `red-analyze recompile` first)", list.display())))
@@ -588,6 +606,7 @@ fn main() {
     };
     h.touch.script = taps;
     h.audio.mute = mute;
+    h.audio.volume = settings::value(settings::Key::Volume) as u32;
     h.ui.no_movies = no_movies;
     h.ui.max_frames = frames;
     h.ui.screenshot = screenshot;
@@ -843,6 +862,7 @@ fn main() {
         None => "no _main symbol".to_string(),
     };
     println!("{outcome}");
+    settings::write_now();
     for l in report.iter().take(20) {
         println!("{l}");
     }
@@ -895,7 +915,7 @@ fn main() {
     for l in &h.queues.log {
         println!("  {l}");
     }
-    println!("audio: {} frames out, peak {}{}", h.audio.frames_out, h.audio.peak, if h.audio.mute { " (muted)" } else { "" });
+    println!("audio: {} frames out, volume {}, peak {}{}", h.audio.frames_out, h.audio.volume, h.audio.peak, if h.audio.mute { " (muted)" } else { "" });
     println!("audio gaps: {} frames of silence filled in over {} passes (a queue had no buffer); output ran dry {} times", h.queues.starved, h.queues.starve_passes, h.audio.dry);
     for l in &h.ui.log {
         println!("  {l}");
@@ -971,7 +991,7 @@ fn trace_setup() {
     let list = std::env::var("RED_TRACE_FN").unwrap_or_default();
     let traced: std::collections::HashSet<u32> =
         list.split(',').filter_map(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).collect();
-    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()).chain(mouse_speed::hooks().iter()).chain(lzma::hooks().iter()) {
+    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()).chain(mouse_speed::hooks().iter()).chain(settings_ui::hooks().iter()).chain(lzma::hooks().iter()).chain(laser::hooks().iter()) {
         add_hook(a);
     }
     *TRACED.write().unwrap() = Some(traced);
@@ -1042,6 +1062,7 @@ pub(crate) unsafe extern "C" fn rc_trace(c: *mut Cpu, addr: u32) -> i32 {
         return r;
     }
     sound::on_enter(host(), &mut *c, addr);
+    laser::on_enter(host(), &mut *c, addr);
     action::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     player::on_enter(host(), &mut *c, addr);
     qte::on_enter(host(), &mut *c, addr);
@@ -1058,6 +1079,7 @@ pub(crate) unsafe extern "C" fn rc_trace(c: *mut Cpu, addr: u32) -> i32 {
     notes::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     sliders::on_enter(host(), &mut *c, addr);
     mouse_speed::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
+    settings_ui::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     achievements::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     gamestate::on_enter(addr, (*c).r[0], host().gfx.as_ref().map_or(0, |g| g.frames));
     if !TRACED.read().unwrap().as_ref().is_some_and(|t| t.contains(&addr)) {

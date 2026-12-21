@@ -26,7 +26,7 @@ it yet, please report what you find.
 | Native recompiled game: 17,085 game functions translated, from the title into the levels | ✅ Tested: every chapter loads and plays, with its cutscenes and Tyrant fights. ⚠️ The story hasn't been played from start to end by hand |
 | Sound effects and music, without gaps or stutter | ✅ Tested |
 | Saves kept across restarts; Continue reaches the level in about 5 s | ✅ Tested |
-| Full screen by default; **Alt+Enter** switches to a window; `--windowed` | ✅ Tested |
+| Full screen by default; **Alt+Enter** switches to a window, and the game starts as you left it; `--windowed`, `--fullscreen` | ✅ Tested on Windows |
 | macOS: the system's own full screen (green button, or **Option+Return**); the game keeps running while the green button's menu is open | ✅ Tested. ⚠️ Going in with one and out with the other: not tested |
 | Leaving the window in gameplay (Alt+Tab) frees the mouse and opens the phone, the game's pause | ✅ Tested |
 | Sharper picture: renders several times the game's 480 x 320, picked from your screen (1080p: 4x, M1 MacBook Air: 6x); `--scale=1..8` | ✅ Tested (about 60 frames a second on an M1 MacBook Air and a Steam Deck) |
@@ -57,6 +57,7 @@ it yet, please report what you find.
 | Feature | Status |
 |---|---|
 | Selection box on the menus (arrows / W A S D / D-pad / mouse); **E** or A goes on (**Enter** where Q / E turn pages), Esc, B or a right click goes back. Enter and Space work everywhere | ✅ Tested |
+| **Recomp settings** in Options, at the title and in the phone: full screen, graphics, sharpness, the laser sight's color, overall volume | ✅ Tested. ⚠️ Not tested: the Deck's real Gaming Mode; the full screen switch on macOS and the Deck |
 | Quitting from the title asks first, with No selected | ✅ Tested |
 | Actions bar: what each key or button does on the screen | ✅ Tested |
 | Cutscenes: **Skip** shows (one slim row under the subtitles) and works only while the game's own skip arrow is up, with a click sound; the radio's Next and Skip have sounds too | ✅ Tested |
@@ -124,14 +125,32 @@ The same goes for anything made from your `.ipa`: textures, dumps, saves.
 
 ### Options
 
-On Windows they go after `red-run.exe game` (or `build`). The macOS app and the AppImage read them from `options.txt`, a
-text file they make at the first start in their data folder (see above): delete the `#` in front of a line to switch it
-on. They can also be given after the AppImage, e.g. `./Rust.Recomp.RED-...AppImage --windowed`.
+Most are in the game: **Options > Recomp settings**, at the title and in the phone.
+
+| Setting | |
+|---|---|
+| Full screen | on or off, at once (as Alt+Enter) |
+| Graphics | Upscaled: the menus, text and HUD made sharper on your PC. Original: as on the iPhone. After a restart |
+| Sharpness | Auto (from your screen) or 1x to 8x the iPhone's picture. After a restart |
+| Laser color | the laser sight's beam and dot: red, blue, green or yellow |
+| Overall volume | music, effects and the movie together, on top of the game's own sliders |
+| Reset to defaults | puts all of these back |
+
+They are kept in `settings.json` in the save folder. If one ever stops the game from starting, delete that file, or start
+the game with e.g. `--scale=1`.
+
+The same can be given when starting the game, and wins over the page: that row is then dimmed and says where it was set.
+On Windows options go after `red-run.exe game` (or `build`); on Linux after the AppImage, e.g.
+`./Rust.Recomp.RED-...AppImage --windowed`. On macOS and Linux an `options.txt` in the data folder (see above; versions
+1.0 and 1.1 made one) is still read, and wins over the page too: delete it to set everything in the game.
 
 | Option | |
 |---|---|
-| `--windowed` | start in a window (Alt+Enter switches at any time) |
-| `--scale=N` | render scale 1-8 (default: from your screen; 1 = the original look) |
+| `--windowed`, `--fullscreen` | how the game starts (Alt+Enter switches at any time) |
+| `--scale=N` | render scale 1-8, or `auto` (from your screen); 1 = the original look |
+| `--textures=original` | the iPhone's own images; `upscaled`: the sharper ones |
+| `--laser=COLOR` | `red`, `blue`, `green` or `yellow` |
+| `--volume=N` | overall volume, 0 to 100 |
 | `--upscale=off` | no built-in enlargement of the 2D images (AI-upscaled files are still used) |
 | `--mute` | no sound |
 | `--no-movies` | skip the intro movie |

@@ -62,6 +62,8 @@ pub struct Audio {
     out: Option<crate::window::AudioOut>,
     failed: bool,
     pub mute: bool,
+    /// Overall volume, 0 to 100 (Recomp settings, `--volume=`).
+    pub volume: u32,
     unit_format: Format,
     /// Formats the game set on the input / output scope (touchHLE's rules:
     /// input set -> 1 buffer at its rate; only output set -> 2 buffers with
@@ -91,6 +93,7 @@ impl Audio {
             out: None,
             failed: false,
             mute: false,
+            volume: 100,
             unit_format: Format { rate: 44100.0, format_id: 0x6C70636D, flags: 0xC, bytes_per_frame: 4, channels: 2, bits: 16 },
             input_format: None,
             output_format: None,
@@ -108,6 +111,18 @@ impl Audio {
             log: Vec::new(),
         }
     }
+}
+
+/// Fixed-point gain (1 << 16 = as mixed) for a volume of 0 to 100: a squared
+/// curve, so 50 is -12 dB, about half as loud to the ear (as RE4's).
+pub fn master_gain(volume: u32) -> i64 {
+    let v = volume.min(100) as i64;
+    v * v * 65536 / 10000
+}
+
+/// One mixed sample times the gain; at 100 it stays as it is.
+pub fn apply_gain(s: i32, gain: i64) -> i32 {
+    if gain == 65536 { s } else { ((s as i64 * gain) >> 16) as i32 }
 }
 
 /// MP3 (or another symphonia format) to interleaved i16: (samples, rate, channels).
@@ -313,7 +328,11 @@ pub fn pump(h: &mut Host, c: &mut Cpu) {
         }
     }
     let mut out = Vec::with_capacity(n as usize * 2);
+    // Overall volume, on everything together (the movie too). `peak` is
+    // measured after it and before `--mute`, so silent test runs show it.
+    let gain = master_gain(h.audio.volume);
     for (l, r) in mix {
+        let (l, r) = (apply_gain(l, gain), apply_gain(r, gain));
         let (l, r) = (l.clamp(-32768, 32767) as i16, r.clamp(-32768, 32767) as i16);
         h.audio.peak = h.audio.peak.max(l.saturating_abs()).max(r.saturating_abs());
         if h.audio.mute {

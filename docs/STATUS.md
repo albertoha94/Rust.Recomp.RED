@@ -29,6 +29,10 @@ Day-by-day details: `DEVELOPMENT.md`.
   subtitles, with sounds for Skip, the radio and the timed circles; memos turn on Q / E; the game's icon on the window and the
   taskbar, with Desktop / Start menu shortcuts on Windows. Checked by the user on Windows.
 
+- **2026-12-21:** a Recomp settings page in Options, at the title and in the phone (full screen, graphics, sharpness, laser
+  color, overall volume), kept in `settings.json`; Esc opens the phone; levels load about twice as fast; the stop on taking the
+  shotgun fixed. Tried by the user on Windows; checked in hidden runs on the Mac and the Deck.
+
 Not checked yet: the story played from start to end by hand, real PS5 / Switch controllers, the Steam Deck's controls by hand
 and in Gaming Mode, a real controller on a Mac (wired Xbox ones are
 supported since 2026-12-19, SDL3 and libusb as in RE4, but only checked without one), Linux systems other than SteamOS.
@@ -77,6 +81,7 @@ has the focus; losing the focus in gameplay opens the phone, the game's pause):
 | Merchant: move, a page (Buy, Sell, weapon list), $ / hand, back | Up / Down (wheel), Q / E, Enter / Space (E too where it doesn't page: menu, questions, upgrades), Esc / Backspace / right click | D-pad / stick, LB / RB, A, B |
 | Security keypad: type, press the key in the box, clear, leave | 0-9 * # (also the numpad), E / Enter / Space, Backspace, Esc / right click | D-pad + A, A, X (Switch Y), B |
 | Memo: pages, close | Left / Right, Esc / Backspace / right click | D-pad / stick, B |
+| Recomp settings: change, switch / Reset, back | Left / Right (click, wheel, drag), E / Enter / Space, Esc / Backspace / right click | D-pad / stick, A, B |
 | Chapter end and unlock notices: continue; Credits: skip | E / Enter / Space; Esc / Backspace / right click | A; B |
 | Phone (open and close; the game's pause); its pages | Tab, Esc; Q / E | Y, Start (Switch: X); LB / RB |
 | Controls picture (the game keeps running) | F1 (Esc closes it; then a second Esc opens the phone) | View (B closes) |
@@ -211,6 +216,8 @@ Timing is real time, so scripted frame numbers drift by a few hundred frames bet
 | `--hidden` / `RED_HIDDEN=1` | The window is never shown (no full screen); the mouse is never captured, warped or hidden (logged with `RED_INPUTLOG`). Use it for every scripted run |
 | `--dump=F1,F2,...:FILE` | Memory dumps at several frames (`FILE.F1`, ...); one frame keeps `FILE` |
 | `RED_DEVICE=xbox` / `ps5` / `switch` / `deck` | Forces the controller kind for prompts, the notice and the controls picture |
+| `RED_SETTINGS=1` | A test run (`--frames`, scripted, hidden) reads and writes `settings.json` in its `--home`; without it such runs do neither |
+| `RED_GAMING_MODE=1` | As in the Deck's Gaming Mode: the Full screen row is dimmed |
 | `RED_LZMA=check` / `game` | The game's LZMA decoder beside the native one, compared on every call / the game's alone |
 | `RED_HUDLOG=1` | Each HUD draw decision once (pad textures and icon-sheet cells with their place, hidden or drawn), and each other one-quad sprite texture's place in gameplay |
 | `RED_AUDIOLOG=1` | When an AudioQueue's buffers go from quiet to sound and back: queue, peak, frame |

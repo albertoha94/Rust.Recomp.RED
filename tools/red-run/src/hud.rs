@@ -229,6 +229,8 @@ pub unsafe fn filter(tex: u32, mode: u32, idx: &[u32], rotation: f32, mvp: &mut 
     let radio = crate::gamestate::radio_now(crate::frames());
     let dead = crate::dead::hide_buttons(crate::frames()) || crate::results::hide_buttons(crate::frames());
     let round = crate::round::lately(crate::frames());
+    // Recomp settings in the phone: no page arrows, as on the game's Settings.
+    let recomp = crate::settings_ui::in_phone() && crate::settings_ui::drawn_in(crate::frames()) == Some(true);
     if m == Mode::None && !log && !phone && !floors && !take && !dead && !radio && !round && crate::textures::icon_tex() != Some(tex) {
         return Filter::Draw;
     }
@@ -311,7 +313,7 @@ pub unsafe fn filter(tex: u32, mode: u32, idx: &[u32], rotation: f32, mvp: &mut 
         // Hidden from its first frame: at that spot in gameplay only the
         // action icons and the (hidden) aim / fire buttons are ever drawn
         // (RED_HUDLOG, 2026-12-13), so no need to wait for the signal.
-        let hide = hide_cell(m, cell, at) || action_icon || (phone && is_hand(cell, at)) || (floors && crate::pda::old_floor_button(at)) || (take && at_take_column(at) && matches!(cell, (6, 1) | (7, 2) | (0, 0))) || (dead && crate::dead::game_button(cell, at)) || (round && crate::round::game_button(cell, at, crate::frames()));
+        let hide = hide_cell(m, cell, at) || action_icon || (phone && is_hand(cell, at)) || (floors && crate::pda::old_floor_button(at)) || (take && at_take_column(at) && matches!(cell, (6, 1) | (7, 2) | (0, 0))) || (dead && crate::dead::game_button(cell, at)) || (round && crate::round::game_button(cell, at, crate::frames())) || (recomp && page_arrow(cell, at));
         let button = if radio { crate::take::radio_button(cell, at) } else { None };
         if let Some(i) = button {
             crate::take::radio_drawn(i, crate::frames());
@@ -354,6 +356,11 @@ fn landscape(nx: f32, ny: f32, rotation: f32) -> (f32, f32) {
 /// Enter / A do it on the selected row (the user, 2026-12-14).
 fn is_hand(cell: (i32, i32), at: (f32, f32)) -> bool {
     cell == (0, 0) && at.0 > 430.0 && at.1 > 270.0
+}
+
+/// The phone's page arrows in the top corners.
+fn page_arrow(cell: (i32, i32), at: (f32, f32)) -> bool {
+    matches!(cell, (1, 3) | (4, 3)) && at.1 < 60.0 && !(60.0..420.0).contains(&at.0)
 }
 
 /// The HUD's phone icon in the top left corner (the user, 2026-12-18: only

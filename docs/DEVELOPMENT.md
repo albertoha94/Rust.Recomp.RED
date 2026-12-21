@@ -1097,3 +1097,39 @@ The user's decision ("Yes, ESC opens it"): in gameplay Esc opens the phone, the 
   Esc held 120 frames opens the phone once and nothing more; Tab opens and closes as before. Shots:
   `build/review-2026-12-20/esc/`. `cargo test`: 110 passed. **Not checked:** Mercenary mode (same tap as Tab), the Mac and
   the Deck (no code there differs).
+
+## 2026-12-21: Recomp settings
+
+The port's page in Options, as RE4's (decisions: DESIGN-CONTROLS). `settings.rs` keeps the values, `settings_ui.rs` is the entry
+and the page's drawing, `input.rs` `recomp_page` its input, `laser.rs` the laser's colour.
+
+- **Values:** a start option wins (the last one given), then `settings.json` in the save folder (`--home`, beside `Documents`), then
+  the default. Only values that aren't the default are written, 1 s after the last change, on closing the page and at the end,
+  through `settings.json.tmp` and a rename. Broken files and unknown values count as defaults; keys of another version stay.
+  Test runs (`--frames`, scripted, hidden) neither read nor write it unless `RED_SETTINGS=1`.
+- **Start options:** `--fullscreen`, `--windowed`, `--textures=upscaled|original`, `--scale=auto|1..8`, `--laser=`, `--volume=`.
+  `launcher.sh` puts `--options-txt` and `--options-txt-end` around what it read from options.txt, so the row can say where it
+  was set; `RECOMPLAUNCHER=1` means the launcher. New Mac / Linux installs get no options.txt; an existing one still counts.
+- **RecompLauncher** keeps a choice by its index: entries in `recomplauncher.json` are only ever appended, never inserted or moved.
+- **Full screen:** `window.rs` `fullscreen()` is the state however it was asked for (row, Alt+Enter, the Mac's green button), and
+  `note_full_screen` keeps it for the next start. In Gaming Mode the row is dimmed and a saved window is ignored.
+- **Graphics: Original** leaves out the files in `textures/load`, the built-in enlargement and Real-ESRGAN. It and Sharpness count
+  from the next start ("after a restart").
+- **The game's Options** are `0xa8838` (title) and `0xd7888` (phone), `(O, msg)`; message kind 1 opens, 2 closes, 3 is a step. Eight
+  rows in the list `O+8`, on while the bits `0x0808` of a row's `+0xc` are set. The title's list re-centres when a row is off, so for
+  "Get more" only the row's children (`+0x60`, count `+0x64`) are turned off.
+- **Laser:** a weapon's step is `0xe5ca8`. The beam (`W+0x290`) is drawn white with its own 16 x 2 texture, `18c010f0cd9990f7`, the same
+  one for all six weapons with a laser: its texels are recoloured. The dot (`W+0x28c`) has no texture, its colour (255, 80, 80) is in the
+  model's data and is written over. Only the red part of a colour moves.
+- **Volume** is applied at the mix, so the movie is included, on top of the game's own sliders.
+- **The fade** (0.2 s) draws the last picture before the change over the new one (`gfx.rs` `CrossFade`).
+- **Sounds:** the game's sliders make none on a step; the page plays `ui_highlight` for arrows and slider.
+- A pad press hides the right stick's pointer before the page's code runs, so A on an arrow did nothing: `Page::pointed` keeps
+  that the pointer was up when A went down.
+- **Checked** in hidden runs on Windows: every row and its saving, precedence, broken files, a file that can't be written, Reset, the
+  fades, keyboard, mouse and a virtual Xbox pad, the labels of the other pads, Gaming Mode's dimmed row, 1280 x 800 and 480 x 320,
+  the four laser colours while aiming, volume 0 = peak 0 with the movie. `cargo test`: 125 passed. The user tried it by hand on Windows
+  ("Everything works on Windows"). Mac (M1) and Deck, hidden runs: the page, saving, precedence (options.txt too), the phone, the
+  beam's colour, no `halt`; Continue 4.4 -> 3.5 s and 5.9 -> 4.4 s with the native LZMA decoder, 0 differences. **Not checked:**
+  RecompLauncher itself, the dot's colour on the Mac and the Deck (none showed on the wall aimed at, as on Windows), the full screen switch on
+  both, the Deck's real Gaming Mode and touch.

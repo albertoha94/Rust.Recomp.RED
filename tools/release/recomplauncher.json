@@ -52,11 +52,11 @@
     {
       "id": "scale",
       "label": "Render Scale",
-      "help": "How many times the iPhone's 480 x 320 the game draws at. Auto picks it from your screen (1080p: 4x).",
+      "help": "How many times the iPhone's 480 x 320 the game draws at. Auto picks it from your screen (1080p: 4x). As set in the game: what its Options > Recomp settings says.",
       "in": "args",
       "choices": [
         {
-          "label": "Auto",
+          "label": "As set in the game",
           "args": []
         },
         {
@@ -94,17 +94,35 @@
           "args": [
             "--scale=8"
           ]
+        },
+        {
+          "label": "Auto",
+          "args": [
+            "--scale=auto"
+          ]
+        },
+        {
+          "label": "5x",
+          "args": [
+            "--scale=5"
+          ]
+        },
+        {
+          "label": "7x",
+          "args": [
+            "--scale=7"
+          ]
         }
       ]
     },
     {
       "id": "window",
       "label": "Display Mode",
-      "help": "Alt+Enter switches between them while you play.",
+      "help": "How the game starts. Alt+Enter switches while you play. As set in the game: as you last left it.",
       "in": "args",
       "choices": [
         {
-          "label": "Full Screen",
+          "label": "As set in the game",
           "args": []
         },
         {
@@ -112,8 +130,89 @@
           "args": [
             "--windowed"
           ]
+        },
+        {
+          "label": "Full Screen",
+          "args": [
+            "--fullscreen"
+          ]
         }
       ]
+    },
+    {
+      "id": "graphics",
+      "label": "Graphics",
+      "help": "AI-upscaled: sharper menus, text and HUD, made with Real-ESRGAN by the setup. Original: the game's own images, as on the iPhone. As set in the game: what its Options > Recomp settings says.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "As set in the game",
+          "args": []
+        },
+        {
+          "label": "Original",
+          "args": [
+            "--textures=original"
+          ]
+        },
+        {
+          "label": "AI-upscaled",
+          "args": [
+            "--textures=upscaled"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "laser",
+      "label": "Laser Sight Color",
+      "help": "The color of the laser sight's beam and dot when you aim. As set in the game: what its Options > Recomp settings says.",
+      "in": "args",
+      "choices": [
+        {
+          "label": "As set in the game",
+          "args": []
+        },
+        {
+          "label": "Blue",
+          "args": [
+            "--laser=blue"
+          ]
+        },
+        {
+          "label": "Green",
+          "args": [
+            "--laser=green"
+          ]
+        },
+        {
+          "label": "Yellow",
+          "args": [
+            "--laser=yellow"
+          ]
+        },
+        {
+          "label": "Red (original)",
+          "args": [
+            "--laser=red"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "help": "The volume of the game's music, sound effects and movie together. 0 is silent, 100 is the game's own level. Once moved, it is used instead of the one in the game's Options > Recomp settings.",
+      "in": "args",
+      "slider": {
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "format": "%d",
+        "args": [
+          "--volume={value}"
+        ]
+      }
     }
   ],
   "folders": {

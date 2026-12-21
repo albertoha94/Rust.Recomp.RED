@@ -276,7 +276,7 @@ pub fn frame(frame: u64) -> Vec<Ui> {
     let c = if phone { TEAL_TRACK } else { WHITE };
     ui.push(Ui::Rect([l.track, cy - 1.1, TRACK, 2.2], rgba(c, 0.4)));
     ui.push(Ui::Rect([l.track, cy - 0.55, TRACK, 1.1], rgba(c, 1.0)));
-    ui.push(Ui::Knob([l.knob(LEVEL.load(Relaxed)) - KNOB / 2.0, cy - KNOB / 2.0, KNOB, KNOB], phone));
+    ui.push(Ui::Knob([l.knob(LEVEL.load(Relaxed)) - KNOB / 2.0, cy - KNOB / 2.0, KNOB, KNOB], phone, 1.0));
     ui
 }
 

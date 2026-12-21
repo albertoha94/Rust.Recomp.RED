@@ -11,13 +11,13 @@
 #   Linux: ${XDG_DATA_HOME:-~/.local/share}/Rust.Recomp.RED/
 #     game/   red-prepare --out (the recompiled game, upscaled images, prepare.log)
 #     home/   red-run --home (saves, settings)
-#     options.txt   the player's options for red-run (made at the first start,
-#             never overwritten): see read_options
+#     options.txt   options for red-run, if there is one (versions 1.0 and 1.1
+#             made it; now the game has its own settings page): see read_options
 #
 # RecompLauncher starts this program too (recomplauncher.json), with arguments
 # a double click never has, and shows everything itself. Nothing is asked then,
-# no window or options.txt is made, and the output and exit code are those of
-# the program that runs:
+# no window is made, options.txt is not read, and the output and exit code are
+# those of the program that runs:
 #   --out=<folder> [--ipa=<file>]   its setup step: red-prepare
 #   <folder> [--home=<folder> ...]  Play: red-run
 # With its Easy Setup skipped there are no arguments, only RECOMPLAUNCHER_DATA:
@@ -259,24 +259,6 @@ esac
 
 # --- options.txt ---------------------------------------------------------------
 
-# The file as it is first made: every option switched off.
-options_template() {
-    cat <<'EOF'
-# Options of Resident Evil: Degeneration (Rust.Recomp.RED).
-# To switch one on, delete the # in front of its line, save, and start the game.
-# One option per line, nothing after it. Delete this file to get a new one.
-
-# Sharpness: 1 (as on the iPhone) to 8. Without this line it fits your screen; lower it if the game is slow.
-#--scale=3
-
-# Start in a window instead of full screen.
-#--windowed
-
-# No sound.
-#--mute
-EOF
-}
-
 # Prints the options switched on in options.txt, one per line: the lines that
 # start with --, without the spaces around them. Any line endings (Windows'
 # and old Mac ones too); everything else in the file is ignored. Nothing in it
@@ -289,7 +271,6 @@ read_options() {
 # --- setup -------------------------------------------------------------------
 
 mkdir -p "$GAME" "$STATE" "$DATA/home" || { say_error "Can't create $DATA"; exit 1; }
-[ -e "$DATA/options.txt" ] || options_template > "$DATA/options.txt" || echo "$TITLE: can't write $DATA/options.txt" >&2
 
 # Setup runs unless this package already finished it.
 if [ -f "$GAME/$LIB" ] && [ -f "$GAME/setup.version" ] && [ "$(cat "$GAME/setup.version")" = "$VERSION" ] && [ -f "$GAME/textures/upscaled.txt" ]; then
@@ -341,14 +322,17 @@ $GAME/prepare.log"
 fi
 
 cd "$DATA" || exit 1
-# The file's options, each as one argument, then the command line's: red-run
-# takes the last one of a kind.
+# The file's options, each as one argument, between two marks (the game's settings
+# page says what was set there), then the command line's: red-run takes the last
+# one of a kind.
 n=$#
+set -- "$@" --options-txt
 while IFS= read -r line; do
     [ -n "$line" ] && set -- "$@" "$line"
 done <<EOF
 $(read_options)
 EOF
+set -- "$@" --options-txt-end
 while [ "$n" -gt 0 ]; do
     arg=$1
     shift

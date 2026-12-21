@@ -51,11 +51,12 @@ static ANY_READY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool:
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
 /// Reads the replacement folder; with `dump`, also saves the game's 2D images;
-/// with `upscale`, enlarges the listed images itself (tools/textures.txt).
-pub fn init(build: &Path, dump: bool, upscale: bool) {
+/// with `upscale`, enlarges the listed images itself (tools/textures.txt);
+/// `files`: false leaves the replacements out too (Graphics: Original).
+pub fn init(build: &Path, dump: bool, upscale: bool, files: bool) {
     let dir = build.join("textures");
     let mut load = HashMap::new();
-    if let Ok(rd) = std::fs::read_dir(dir.join("load")) {
+    if let (true, Ok(rd)) = (files, std::fs::read_dir(dir.join("load"))) {
         for e in rd.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if !name.to_ascii_lowercase().ends_with(".png") {
@@ -131,6 +132,11 @@ pub unsafe fn on_upload(g: &mut dyn GLES, target: u32, level: i32, fmt: u32, typ
         gl21::GetIntegerv(gl21::TEXTURE_BINDING_2D, &mut tex);
         println!("texlog upload tex={tex} level={level} fmt={fmt:#x} {w}x{h}");
     }
+    if level != 0 && target == gles11::TEXTURE_2D {
+        let mut tex = 0;
+        gl21::GetIntegerv(gl21::TEXTURE_BINDING_2D, &mut tex);
+        crate::laser::on_upload(g, tex as u32, level, false, w, h);
+    }
     let mut st = STATE.lock().unwrap();
     let Some(st) = st.as_mut() else { return };
     if level != 0 || target != gles11::TEXTURE_2D {
@@ -162,6 +168,7 @@ pub unsafe fn on_upload(g: &mut dyn GLES, target: u32, level: i32, fmt: u32, typ
     if tex_log() {
         println!("texlog hash tex={tex} {key:016x}");
     }
+    crate::laser::on_upload(g, tex, 0, key == crate::laser::BEAM, w, h);
     if let Some(dir) = &st.dump {
         if st.dumped.insert(key) {
             let mut px = vec![0u8; (w * h * 4) as usize];
@@ -320,6 +327,7 @@ pub unsafe fn upload_font(g: &mut dyn GLES, w: u32, h: u32, px: &[u8]) {
 /// them, for 3D models too); they must not keep the enlarged images' filtering,
 /// which needs mipmaps those textures don't have (they would draw white).
 pub fn on_delete(names: &[u32]) {
+    crate::laser::on_delete(names);
     for &n in names {
         let _ = ICON_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = GLOW_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
@@ -341,6 +349,7 @@ pub fn on_delete(names: &[u32]) {
 /// the context is current), into textures that still hold the image they were
 /// made from. The game's texture binding and unpack alignment are kept.
 pub unsafe fn pump(g: &mut dyn GLES) {
+    crate::laser::pump(g);
     if !ANY_READY.swap(false, std::sync::atomic::Ordering::Acquire) {
         return;
     }
