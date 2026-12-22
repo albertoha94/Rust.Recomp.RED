@@ -23,7 +23,7 @@ it yet, please report what you find.
 
 | Feature | Status |
 |---|---|
-| Native recompiled game: 17,085 game functions translated, from the title into the levels | ✅ Tested: every chapter loads and plays, with its cutscenes and Tyrant fights. ⚠️ The story hasn't been played from start to end by hand |
+| Native recompiled game: 17,088 game functions translated, from the title into the levels | ✅ Tested: every chapter loads and plays, with its cutscenes and Tyrant fights. ⚠️ The story hasn't been played from start to end by hand |
 | Sound effects and music, without gaps or stutter | ✅ Tested |
 | Saves kept across restarts; Continue reaches the level in about 4 s | ✅ Tested |
 | Full screen by default; **Alt+Enter** switches to a window, and the game starts as you left it; `--windowed`, `--fullscreen` | ✅ Tested on Windows |

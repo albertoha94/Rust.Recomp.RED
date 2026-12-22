@@ -51,7 +51,7 @@ const DLL: &str = if cfg!(windows) {
 /// ("Already built") instead of compiling it again. The test
 /// `build_follows_its_sources` fails when one of those files changes: set this
 /// to the version being made, and the hash there.
-const BUILD: &str = "red-prepare 1.0.0";
+const BUILD: &str = "red-prepare 1.2.3";
 
 static LOG: Mutex<Option<std::fs::File>> = Mutex::new(None);
 
@@ -431,6 +431,6 @@ mod tests {
     /// (1.1.0 added ipa.rs `read_root_file`, for red-run's icon: the same game, so BUILD stayed.)
     #[test]
     fn build_follows_its_sources() {
-        assert_eq!((BUILD, format!("{:#x}", sources_hash())), ("red-prepare 1.0.0", "0xd62c635bdc40bdd9".into()));
+        assert_eq!((BUILD, format!("{:#x}", sources_hash())), ("red-prepare 1.2.3", "0xd9e279e556e6b13c".into()));
     }
 }

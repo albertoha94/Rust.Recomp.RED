@@ -682,7 +682,13 @@ fn functions(ipa_path: &PathBuf, out: &PathBuf, base: Option<u32>) -> Result<(),
                             let arm_start = |x: u32| x & 3 == 0 && starts.get(&x).is_some_and(|s| !s.thumb);
                             (thumb_start(p) && (thumb_start(n) || arm_start(n))) || (arm_start(p) && thumb_start(n))
                         };
-                        if w & 1 == 1 && (slot || (thumb_fn && boundary(t)) || (tiny && (boundary(t) || t % 4 == 0))) {
+                        // Never the second half of a `bl` / `blx`: code words
+                        // that look like odd addresses (0x488e0, 0x37b68) cut
+                        // 0x7fefc in the middle of a `bl` at 0x7ffba, and the
+                        // first hit that knocks an enemy back stopped the game
+                        // (2026-12-21).
+                        let in_bl = (bin.u16(t - 2) & 0xF800) == 0xF000 && (bin.u16(t) & 0xE800) == 0xE800;
+                        if w & 1 == 1 && !in_bl && (slot || (thumb_fn && boundary(t)) || (tiny && (boundary(t) || t % 4 == 0))) {
                             found.push((t, true));
                         } else if w & 3 == 0
                             // In a Thumb function's range (after its literal

@@ -1204,3 +1204,22 @@ menu font at another size).
   full; five languages (two lines each); keyboard, mouse, Xbox, PS5, Switch, Deck; 1080p, 1280 x 800, 480 x 320; opening, closing and the phone frame by
   frame. The hint comes back one frame after play does. The keys, Items and Discard also on the Mac and the Deck. An achievement notice waits until
   the screen is closed; the countdown isn't drawn and stands still, as in 1.2.2. **Not checked:** real controllers, sound by ear, Mercenary, three-line text (none of the five has it), an item the list doesn't have.
+
+## 2026-12-22: the game stopped when a shot knocked an enemy back (the shotgun on the first Tyrant)
+
+The user, 2026-12-21: "I was fighting a boss and equipped the shotgun, i think i was about to reload it." Log: `thread 2 stopped: halt 2 at 0x7ffb4
+(lr 0xfc471)`. In every release up to 1.2.2.
+
+- **Cause.** 0x7fefc is the game's hit on an enemy (damage record at event+0x10: [0] kind, [8] damage). `red-analyze` had cut it at 0x7ffb4 and
+  0x7ffbc: code words at 0x488e0 and 0x37b68 look like pointers to them. 0x7ffbc is the second half of a `bl`, so neither piece could be
+  translated. Kind 3 ("knockAway") on an enemy that survives runs that part. The lr printed is only that of the last call made before.
+- **When.** Shotgun, by distance: kind 4 up to about 1.6 m, 3 around 1.8 m, 0 from about 2 m.
+- **Fix** (`red-analyze` main.rs, `in_bl`): the second half of a `bl` / `blx` is never a function's start. Three false starts go (0x7ffbc, 0x100004,
+  0x104604), three functions translate (0x7ffb4, 0x100000, 0x1045fa); the C of the other 19,876 is the same.
+- **`red-prepare` BUILD** is 1.2.3 now, or players would keep the old game: their setup runs once more after the update.
+- **`recomp/failed.json`** lists what could not be translated: look there first for a `halt 2` at an address of the game. The 74 left have no caller,
+  or only one that nothing known calls (data read as code), but for the C library's `_sighandler`.
+- **Checked.** Before: the first Tyrant stopped the game on Windows (1.2.2: 2 of 2 fights from 1.75 - 1.9 m), the Mac (2 of 2) and the Deck (1 of 1).
+  With the fix, no stop, in brackets the hits that ran the repaired code: Windows 103 shotgun hits (42) on the three Tyrants and zombies, Mac 24 (16)
+  and Deck 31 (13) on the first Tyrant. A zombie is thrown to the ground and gets up; the Tyrant doesn't flinch, after other hits neither. An
+  installed 1.2.2 runs its setup once more and has the repaired code. **Not checked:** other weapons, the original's look on a phone.
