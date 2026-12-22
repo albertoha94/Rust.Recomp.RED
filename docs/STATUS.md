@@ -74,6 +74,7 @@ has the focus; losing the focus in gameplay opens the phone, the game's pause):
 | Interact: door, ladder, drop down, window... (when the game shows its action icon) | E | A |
 | Timed circles in cutscenes (the key shows on the circle) | W A S D, arrows (or click the circle) | D-pad, left stick |
 | Taking an item: take, use now, leave | E / Enter, R, Esc / right click | A, X (Switch Y), B |
+| The case is full: OK, Items (the phone, on Items) | E / Enter / Space / Esc / Backspace / right click, Tab | A or B, Y (Switch X) or Start |
 | "You Are Dead": retry, quit | E / Enter / Space, Esc / Backspace / right click | A, B |
 | "Results" after a Mercenary run: retry, scores | E / Enter / Space, Esc / Backspace / right click | A, B |
 | Save lists (Load Game): five rows | Q / E (also Page Up / Down; wheel, drag) | LB / RB |

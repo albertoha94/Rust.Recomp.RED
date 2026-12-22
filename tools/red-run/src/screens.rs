@@ -63,6 +63,8 @@ pub enum Kind {
     Radio,
     /// The take screen: a key for each button, no list (take.rs).
     Take,
+    /// The case is full: the same (casefull.rs).
+    CaseFull,
     /// "You Are Dead": the same (dead.rs).
     Dead,
     /// "Results" after a Mercenary run: the same (results.rs).
@@ -210,16 +212,9 @@ pub static TAKE: Screen = Screen { name: "take", kind: Kind::Take, buttons: &[],
 /// "You Are Dead": Retry and Quit are dead.rs's.
 pub static DEAD: Screen = Screen { name: "dead", kind: Kind::Dead, buttons: &[], back: None, next: None, pages: None, adjust: false };
 
-/// "You do not have enough room to carry this item.": the tick closes it.
-pub static CASE_FULL: Screen = Screen {
-    name: "case full",
-    kind: Kind::Menu,
-    buttons: &[b("OK", 435.0, 275.0, 72.0, 72.0)],
-    back: Some(b("OK", 435.0, 275.0, 72.0, 72.0)),
-    next: None,
-    pages: None,
-    adjust: false,
-};
+/// "You do not have enough room to carry this item.": OK and Items are
+/// casefull.rs's.
+pub static CASE_FULL: Screen = Screen { name: "case full", kind: Kind::CaseFull, buttons: &[], back: None, next: None, pages: None, adjust: false };
 
 pub static RADIO: Screen = Screen {
     name: "radio",

@@ -256,6 +256,10 @@ struct State {
     take_seen: u32,
     take_done: Option<(u32, u64)>,
     low_click: Option<(f32, f32)>,
+    /// The full case: its opening seen; the one a button was pressed in and
+    /// the frame.
+    case_seen: u32,
+    case_done: Option<(u32, u64)>,
     /// "You Are Dead": its opening seen; the choice, until the game takes it.
     dead_seen: u32,
     dead_choice: Option<crate::dead::Act>,
@@ -1099,6 +1103,31 @@ fn take_screen(h: &mut Host, s: &mut State, frame: u64) {
     show(h, s, ui, 0, UiFor::Take, None, 0..0, true);
 }
 
+/// "You do not have enough room...": the same. casefull.rs draws it and does
+/// the choice.
+fn case_full_screen(h: &mut Host, s: &mut State, frame: u64) {
+    use crate::casefull;
+    let serial = casefull::serial();
+    if s.case_seen != serial {
+        // Opened: the press that said Take does nothing more.
+        s.case_seen = serial;
+        case_opened(s);
+    }
+    let click = s.low_click.take().and_then(|p| casefull::at(s.scheme, p));
+    let key = case_keys(s);
+    // One choice an opening (again if nothing came of it in half a second).
+    let done = s.case_done.is_some_and(|(n, f)| n == serial && frame < f + 30);
+    if let Some(a) = click.or(key).filter(|_| !done) {
+        s.case_done = Some((serial, frame));
+        casefull::choose(a);
+        crate::sound::play(crate::sound::SELECT);
+        log_input(|| format!("case full: {a:?}, frame {frame}"));
+    }
+    casefull::set_hover(s.mouse_at.filter(|_| s.cursor).and_then(|p| casefull::at(s.scheme, p)));
+    let ui = notice::frame(h.ui.now(), pads(h));
+    show(h, s, ui, 0, UiFor::CaseFull, None, 0..0, true);
+}
+
 /// "You Are Dead": a key for each button, a click on one; everything else
 /// does nothing. The choice presses the game's own button (not drawn) once
 /// the game takes it. dead.rs draws it.
@@ -1486,6 +1515,29 @@ fn dead_opened(s: &mut State) {
     s.was.remove("dead: quit");
 }
 
+fn case_opened(s: &mut State) {
+    s.stale_keys = s.keys.clone();
+    s.stale_pad = s.pad.clone();
+    s.right_click = false;
+    s.low_click = None;
+    s.was.remove("case: ok");
+    s.was.remove("case: items");
+}
+
+/// The button pressed this pass: Items is the phone's key, everything else
+/// that chooses or goes back OK.
+fn case_keys(s: &mut State) -> Option<crate::casefull::Act> {
+    let ok = down(s, &[K::E, K::Return, K::KpEnter, K::Space, K::Escape, K::Backspace], &[Button::A, Button::B]);
+    let ok = pressed(s, "case: ok", ok) | std::mem::take(&mut s.right_click);
+    let items = down(s, &[K::Tab], &phone_buttons());
+    let items = pressed(s, "case: items", items);
+    if ok {
+        Some(crate::casefull::Act::Ok)
+    } else {
+        items.then_some(crate::casefull::Act::Items)
+    }
+}
+
 /// The button pressed this pass by a key, the pad or a right click.
 fn dead_keys(s: &mut State) -> Option<crate::dead::Act> {
     let retry = down(s, &[K::Return, K::KpEnter, K::Space, K::E], &[Button::A]);
@@ -1737,7 +1789,7 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         let held = |k: Option<Kind>| matches!(k, Some(Kind::Round | Kind::Credits | Kind::Unlocked));
         let page = crate::screens::ACHIEVEMENTS.name;
         let ours = |n: Option<&str>| n.is_some_and(|n| n == page || n == crate::screens::RECOMP.name || n == crate::screens::PHONE_RECOMP.name);
-        if ours(name) || ours(s.screen) || matches!(s.screen, Some("take" | "dead" | "results")) || held(kind) || s.held_screen {
+        if ours(name) || ours(s.screen) || matches!(s.screen, Some("take" | "case full" | "dead" | "results")) || held(kind) || s.held_screen {
             s.stale_keys = s.keys.clone();
             s.stale_pad = s.pad.clone();
         }
@@ -1837,6 +1889,10 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     }
     if kind == Some(Kind::Take) {
         take_screen(h, s, frame);
+        return;
+    }
+    if kind == Some(Kind::CaseFull) {
+        case_full_screen(h, s, frame);
         return;
     }
     if kind == Some(Kind::Dead) {
@@ -2119,7 +2175,7 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
             }
         }
         // The radio's keys are under its buttons (take.rs `radio`).
-        Some(Kind::Radio | Kind::Take | Kind::Dead | Kind::Results | Kind::Round | Kind::Credits | Kind::Unlocked) => {}
+        Some(Kind::Radio | Kind::Take | Kind::CaseFull | Kind::Dead | Kind::Results | Kind::Round | Kind::Credits | Kind::Unlocked) => {}
         // A cutscene's row is built at present (gfx.rs, `story_row`), with
         // the game's skip arrow as it draws it.
         Some(Kind::Story) => {}
@@ -2586,7 +2642,7 @@ fn gameplay_ui(h: &mut Host, s: &mut State, frame: u64) {
     // The same pass toggles F1 before this, so the first picture frame has
     // no prompt.
     // The take screen's buttons fade out at the same place.
-    let hidden = message || controls::shown() || crate::take::visible();
+    let hidden = message || controls::shown() || crate::take::visible() || crate::casefull::visible();
     let scheme = s.scheme;
     let mut fade = INTERACT.lock().unwrap();
     let start = ui.len();
@@ -2618,7 +2674,7 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
     let frame = h.gfx.as_ref().map_or(0, |g| g.frames);
     let now = h.ui.now();
     crate::ctl::pump(h, frame);
-    let in_game = gamestate::in_gameplay(frame) && !crate::take::up(frame) && !crate::dead::up(frame) && !crate::results::up(frame) && !crate::round::up(frame);
+    let in_game = gamestate::in_gameplay(frame) && !crate::take::up(frame) && !crate::casefull::up(frame) && !crate::dead::up(frame) && !crate::results::up(frame) && !crate::round::up(frame);
     let captured = h.gfx.as_ref().is_some_and(|g| g.window.relative());
     s.keys_before = s.keys.clone();
     s.pad_before = s.pad.clone();
@@ -2814,7 +2870,7 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
                     if p == 0 {
                         s.dialog_click = touch::window_to_landscape(h, x, y);
                     }
-                } else if is(&crate::screens::TAKE) || is(&crate::screens::DEAD) || is(&crate::screens::RESULTS) {
+                } else if is(&crate::screens::TAKE) || is(&crate::screens::CASE_FULL) || is(&crate::screens::DEAD) || is(&crate::screens::RESULTS) {
                     // Only the port's buttons take clicks there.
                     if p == 0 {
                         s.low_click = at;
@@ -3024,6 +3080,40 @@ mod tests {
         let v = live_rows(&crate::screens::PHONE_ACTIONS, Rows { rects, count: 3, selected: None, offset: 0.0 });
         assert_eq!(v.len(), 3);
         assert_eq!(v[1].rect, [58.0, 111.0, 364.0, 38.0]);
+    }
+
+    /// The full case: the press that said Take does nothing there until it
+    /// is let go; every way back is OK, the phone's key Items.
+    #[test]
+    fn case_full_takes_new_presses_only() {
+        use crate::casefull::Act::{Items, Ok};
+        let mut s = State::default();
+        s.keys.extend([K::E, K::Tab]);
+        s.right_click = true;
+        case_opened(&mut s);
+        assert_eq!(case_keys(&mut s), None);
+        for (k, want) in [(K::E, Ok), (K::Return, Ok), (K::KpEnter, Ok), (K::Space, Ok), (K::Escape, Ok), (K::Backspace, Ok), (K::Tab, Items)] {
+            s.keys.clear();
+            s.stale_keys.clear();
+            assert_eq!(case_keys(&mut s), None);
+            s.keys.insert(k);
+            assert_eq!(case_keys(&mut s), Some(want), "{}", k.name());
+            assert_eq!(case_keys(&mut s), None);
+        }
+        s.keys.clear();
+        for (b, want) in [(Button::A, Ok), (Button::B, Ok), (Button::Y, Items), (Button::Start, Items)] {
+            s.pad.clear();
+            assert_eq!(case_keys(&mut s), None);
+            s.pad.insert(b);
+            assert_eq!(case_keys(&mut s), Some(want));
+        }
+        s.pad.clear();
+        assert_eq!(case_keys(&mut s), None);
+        // Directions, fire, reload, F, F1: nothing. A right click: OK.
+        s.keys.extend([K::W, K::Down, K::R, K::F, K::F1, K::Q]);
+        assert_eq!(case_keys(&mut s), None);
+        s.right_click = true;
+        assert_eq!(case_keys(&mut s), Some(Ok));
     }
 
     /// Reload: once a press, never under the controls picture, nor from a

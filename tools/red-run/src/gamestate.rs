@@ -192,7 +192,7 @@ pub fn story_row(frame: u64) -> bool {
         // game's first scene draws its arrow (2026-12-20: the row came two
         // frames late); in a level that page can't be up.
         && !SCREENS.iter().filter(|e| !std::ptr::eq(e.1, &screens::TITLE) && !std::ptr::eq(e.1, &screens::DIFFICULTY)).any(|e| e.0.recent(frame, 5))
-        && !(crate::round::up(frame) || crate::take::up(frame) || crate::dead::up(frame) || crate::results::up(frame) || crate::take::case_full(frame))
+        && !(crate::round::up(frame) || crate::take::up(frame) || crate::dead::up(frame) || crate::results::up(frame) || crate::casefull::up(frame))
         && crate::menus::screen(frame).is_none();
     let scene = crate::qte::playing(h);
     let fresh = SCENE.swap(scene, Relaxed) != scene;
@@ -203,7 +203,7 @@ pub fn story_row(frame: u64) -> bool {
 /// presented frame: read at draw time (gfx.rs), before the input pass has
 /// seen it.
 pub fn screen_now(frame: u64) -> bool {
-    crate::round::up(frame) || crate::take::up(frame) || crate::dead::up(frame) || crate::results::up(frame) || crate::menus::screen(frame).is_some() || SCREENS.iter().any(|e| e.0.last.load(Relaxed) > frame) || story_now(frame)
+    crate::round::up(frame) || crate::take::up(frame) || crate::casefull::up(frame) || crate::dead::up(frame) || crate::results::up(frame) || crate::menus::screen(frame).is_some() || SCREENS.iter().any(|e| e.0.last.load(Relaxed) > frame) || story_now(frame)
 }
 
 /// The radio ran during this presented frame or the one before, and not the
@@ -234,7 +234,7 @@ pub fn screen(frame: u64) -> Option<&'static Screen> {
     if let Some(s) = crate::menus::screen(frame) {
         return Some(s);
     }
-    if crate::take::case_full(frame) {
+    if crate::casefull::up(frame) {
         return Some(&screens::CASE_FULL);
     }
     let s = SCREENS.iter().filter(|e| e.0.recent(frame, 5)).max_by_key(|e| e.0.last.load(Relaxed)).map(|e| e.1);

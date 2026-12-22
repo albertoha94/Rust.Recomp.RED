@@ -217,15 +217,15 @@ fn mul(m: &[f32; 16], v: [f32; 4]) -> [f32; 4] {
 pub unsafe fn filter(tex: u32, mode: u32, idx: &[u32], rotation: f32, mvp: &mut dyn FnMut() -> ([f32; 16], [f32; 16])) -> Filter {
     let mut m = self::mode();
     // Their first frame, before input.rs has seen them.
-    if m == Mode::None && crate::menus::screen(crate::frames()).is_some() {
+    if m == Mode::None && (crate::menus::screen(crate::frames()).is_some() || crate::casefull::to_screen(crate::frames())) {
         m = Mode::Menu;
     }
     let log = log_on();
     let phone = crate::phone::hand_hidden(crate::frames());
     let floors = crate::phone::map_lately(crate::frames());
-    // The take screen's, the radio's (take.rs) and the dead screen's buttons
+    // The take screen's, the full case's (casefull.rs), the radio's (take.rs) and the dead screen's buttons
     // (dead.rs): drawn by the port.
-    let take = crate::take::hide_buttons(crate::frames());
+    let take = crate::take::hide_buttons(crate::frames()) || crate::casefull::hide_buttons(crate::frames());
     let radio = crate::gamestate::radio_now(crate::frames());
     let dead = crate::dead::hide_buttons(crate::frames()) || crate::results::hide_buttons(crate::frames());
     let round = crate::round::lately(crate::frames());

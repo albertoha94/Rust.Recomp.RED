@@ -1181,3 +1181,26 @@ Buy, Sell and Tune-up's weapons are single scrolling lists; Q / E only jumped th
 sets `Confirm::Enter`), the rail has Move alone, and `input.rs` `page_keys` gives Q / E as page keys only to memos (`Nav::Turn`). Page Up /
 Page Down and LB / RB still jump three rows, not shown. **Checked** on Windows in a hidden run: each list by E, Q does nothing, one purchase and one
 sale through the question's Yes, Enter, A, the jumps; the same on the Mac and the Deck. A 6-page memo still turns by Q / E, arrows and Page keys.
+
+## 2026-12-21: "You do not have enough room to carry this item." (look A)
+
+Spec `docs/design/full-inventory-2026-12-21.md`, mocks `build/review-2026-12-21/full-inventory/`, built pictures in its `built/`. The user: "it
+needs a design update", then "Build look A". New: `casefull.rs` (its header has the game's addresses); `Kind::CaseFull`, `UiFor::CaseFull`,
+`case_full_screen` / `case_keys` in `input.rs`; `take::CASE` (a button with the case drawn as shapes, no game art); `Ui::GameAt` (the
+menu font at another size).
+
+- **In-game frame 11** opens in the same step as the take screen closes. The item is the take screen's own 3D viewer, given its item again
+  (0xbd590), with that screen shown but for its text and buttons. Frame 11's own dimming goes off, or it lies over the item.
+- **The sentence** is moved by its widget's y (+0x26). The game writes that again while it opens the screen, after its handler's entry: set at
+  the handler's last set-up call (0xdc698, lr 0xcbca9) and on every step. Set at the entry only, it stood 21 points too high.
+- **The hint** is F+0x90 (F the frames' owner), hidden with its own flag. The HUD isn't stepped in this frame, so its time stands still.
+- **Numbers**: used, size and the item's size as the game's check after Take compares them; none if the item isn't in the game's list or if they
+  don't explain the refusal (`Room::sane`).
+- **Items**: phone state 6 asked from the frame's own step, no play in between. The first page is changed in two calls of the phone's set-up:
+  the row (0xa674c, lr 0xa8c8d, also the title) and the page (0xa1fbc, lr 0xa8c97).
+- **Test**: chapter 2's shotgun at (26085, 0, -819), size 8, with the case's size (S+0xd8) lowered in the run.
+- **Checked** on Windows in hidden runs: every key, click and virtual pad button of the table (once each, also held from Take, held through the close,
+  mashed, focus lost); Items with Discard No (this screen comes again) and Yes (then Take works, 17/17); numbers equal to the Items page's, also exactly
+  full; five languages (two lines each); keyboard, mouse, Xbox, PS5, Switch, Deck; 1080p, 1280 x 800, 480 x 320; opening, closing and the phone frame by
+  frame. The hint comes back one frame after play does. The keys, Items and Discard also on the Mac and the Deck. An achievement notice waits until
+  the screen is closed; the countdown isn't drawn and stands still, as in 1.2.2. **Not checked:** real controllers, sound by ear, Mercenary, three-line text (none of the five has it), an item the list doesn't have.

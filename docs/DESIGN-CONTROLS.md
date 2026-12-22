@@ -141,6 +141,7 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
 | Phone, a note: previous, next page / close | Left, Right, A, D, Q, E, click on the arrows / Esc, right click | D-pad, stick, LB / RB; B | D-pad, stick, L1 / R1; Circle | D-pad, stick, L / R; B | D-pad, stick, L1 / R1; B |
 | Phone, Map: move (hold) / floor up, down | arrows, W A S D, mouse drag / + (=), - and the numpad's, click on the buttons | D-pad, left stick / RT, LT | the same / R2, L2 | the same / ZR, ZL | the same / R2, L2 |
 | Taking an item: take / use now / leave | E, Enter / R / Esc, right click | A / X / B | Cross / Square / Circle | A / Y / B | A / X / B |
+| The case is full: OK / Items (the phone, on Items) | E, Enter, Space, Esc, Backspace, right click / Tab | A, B / Y, Menu | Cross, Circle / Triangle, Options | A, B / X (top), Plus | A, B / Y, Menu |
 | "You Are Dead": retry / quit (to the title) | E, Enter, Space / Esc, Backspace, right click | A / B | Cross / Circle | A / B | A / B |
 | Save lists (Load Game): five rows up / down | Q / E, Page Up / Page Down; wheel and drag scroll | LB / RB | L1 / R1 | L / R | L1 / R1 |
 | "Results" (Mercenary): retry / scores | E, Enter, Space / Esc, Backspace, right click | A / B | Cross / Circle | A / B | A / B |

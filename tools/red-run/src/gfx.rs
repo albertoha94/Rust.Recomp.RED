@@ -102,6 +102,8 @@ pub struct Gfx {
 pub enum UiFor {
     Gameplay,
     Take,
+    /// "You do not have enough room..." (casefull.rs).
+    CaseFull,
     Dead,
     Results,
     /// The merchant, the keypad, a memo, the end of a chapter (round.rs).
@@ -157,6 +159,8 @@ pub enum Ui {
     /// Text in the game's menu font, at its size (gamefont.rs): left end and
     /// the line's middle, RGBA. A `Label` if the font isn't uploaded.
     Game((f32, f32), String, [f32; 4]),
+    /// The same, so many times its size.
+    GameAt((f32, f32), String, f32, [f32; 4]),
     /// The knob of the game's Settings sliders; true: the phone's; its opacity.
     Knob([f32; 4], bool, f32),
 }
@@ -182,6 +186,7 @@ impl Ui {
             Ui::Ring(c, r0, r1, c0, c1) => Ui::Ring(c, r0, r1, f(c0), f(c1)),
             Ui::Across(r, a, b) => Ui::Across(r, f(a), f(b)),
             Ui::Game(o, t, c) => Ui::Game(o, t, f(c)),
+            Ui::GameAt(o, t, k, c) => Ui::GameAt(o, t, k, f(c)),
             Ui::Knob(r, p, k) => Ui::Knob(r, p, k * a),
         }
     }
@@ -206,6 +211,7 @@ impl Ui {
             Ui::Across(q, a, b) => Ui::Across(r(q), a, b),
             // (The font has one size.)
             Ui::Game(o, t, c) => Ui::Game(p(o), t, c),
+            Ui::GameAt(o, t, s, c) => Ui::GameAt(p(o), t, s * k, c),
             Ui::Knob(q, t, a) => Ui::Knob(r(q), t, a),
         }
     }
@@ -515,9 +521,14 @@ unsafe fn draw_ui(items: &[Ui]) {
                 gl::End();
                 gl::Disable(gl::BLEND);
             }
-            Ui::Game((x0, cy), text, c) => {
+            Ui::Game(..) | Ui::GameAt(..) => {
+                let ((x0, cy), text, k, c) = match it {
+                    Ui::Game(o, t, c) => (o, t, 1.0, c),
+                    Ui::GameAt(o, t, k, c) => (o, t, *k, c),
+                    _ => continue,
+                };
                 let Some(tex) = crate::textures::menu_font_tex() else {
-                    draw_ui(&[Ui::Label((*x0, *cy), text.clone(), 22.0, *c)]);
+                    draw_ui(&[Ui::Label((*x0, *cy), text.clone(), 22.0 * k, *c)]);
                     continue;
                 };
                 let ((tw, th), lh) = (crate::gamefont::SHEET, crate::gamefont::LINE);
@@ -528,12 +539,12 @@ unsafe fn draw_ui(items: &[Ui]) {
                 gl::BlendFunc(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
                 gl::Color4f(c[0], c[1], c[2], c[3]);
                 gl::Begin(gl::QUADS);
-                let y = cy - lh / 2.0;
+                let (y, high) = (cy - lh * k / 2.0, lh * k);
                 for (dx, [sx, sy, sw]) in crate::gamefont::layout(text).0 {
                     // Half a texel round the ink: its soft edge.
-                    let (x, w) = (x0 + dx - 0.5, sw + 1.0);
-                    let (u0, u1, v0, v1) = ((sx - 0.5) / tw, (sx + sw + 0.5) / tw, sy / th, (sy + lh) / th);
-                    for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x + w, y + lh, u1, v1), (x, y + lh, u0, v1)] {
+                    let (x, w) = (x0 + (dx - 0.5) * k, (sw + 1.0) * k);
+                    let (u0, u1, v0, v1) = ((sx - 0.5) / tw, (sx + sw + 0.5) / tw, sy / th, (sy + high) / th);
+                    for (px, py, u, v) in [(x, y, u0, v0), (x + w, y, u1, v0), (x + w, y + high, u1, v1), (x, y + high, u0, v1)] {
                         gl::TexCoord2f(u, v);
                         let (vx, vy) = ndc(px, py);
                         gl::Vertex2f(vx, vy);
@@ -1050,12 +1061,15 @@ impl Gfx {
         // (it builds the new ones on its next pass), only the notice.
         let h = crate::host_mut();
         let take = crate::take::up(self.frames);
+        let case_full = !take && crate::casefull::up(self.frames);
         let dead = crate::dead::up(self.frames);
         let results = crate::results::up(self.frames);
         let round = crate::round::up(self.frames);
-        let radio = !take && !dead && !results && !round && crate::gamestate::radio_now(self.frames);
+        let radio = !take && !case_full && !dead && !results && !round && crate::gamestate::radio_now(self.frames);
         let now_for = if take {
             Some(UiFor::Take)
+        } else if case_full {
+            Some(UiFor::CaseFull)
         } else if dead {
             Some(UiFor::Dead)
         } else if results {
@@ -1103,12 +1117,14 @@ impl Gfx {
         if radio {
             under.extend(crate::take::radio(self.frames, self.scheme));
         }
+        let (low, case_hover) = crate::casefull::frame(h.ui.now(), self.frames, self.scheme);
+        under.extend(low);
         let (low, dead_hover) = crate::dead::frame(h.ui.now(), self.frames, self.scheme);
         under.extend(low);
         let (low, results_hover) = crate::results::frame(h.ui.now(), self.frames, self.scheme);
         under.extend(low);
-        if take || dead || results {
-            focus = if stale { None } else { hover.or(dead_hover).or(results_hover) };
+        if take || case_full || dead || results {
+            focus = if stale { None } else { hover.or(case_hover).or(dead_hover).or(results_hover) };
         }
         // The merchant's and the others': all built now, from the game as it
         // is, so right on their first frame too.
@@ -1152,7 +1168,7 @@ impl Gfx {
             let ended = results || (round && crate::notes::up(self.frames, crate::notes::CHAPTER));
             if !playing && !ended {
                 Place::Away
-            } else if playing && (stale || !self.ui_prompt.is_empty() || crate::gamestate::message_up(self.frames) || crate::controls::shown() || crate::take::visible()) {
+            } else if playing && (stale || !self.ui_prompt.is_empty() || crate::gamestate::message_up(self.frames) || crate::controls::shown() || crate::take::visible() || crate::casefull::visible()) {
                 Place::Taken
             } else {
                 Place::Free

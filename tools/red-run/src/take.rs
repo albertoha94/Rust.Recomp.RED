@@ -72,6 +72,7 @@ static CHOICE_IN: AtomicU32 = AtomicU32::new(0);
 /// The in-game frame in charge (+1), and the frame it was read in (+1).
 static FRAME: AtomicU32 = AtomicU32::new(0);
 static FRAME_AT: AtomicU64 = AtomicU64::new(0);
+static OWNER: AtomicU32 = AtomicU32::new(0);
 static LIST_AT: AtomicU64 = AtomicU64::new(0);
 /// The button under the pointer (+1), from input.rs.
 static HOVER: AtomicU32 = AtomicU32::new(0);
@@ -101,6 +102,7 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32, frame: u64) {
                 crate::input::log_line(&format!("in-game frame {f}, frame {frame}"));
             }
             FRAME_AT.store(frame + 1, Relaxed);
+            OWNER.store(object, Relaxed);
         }
         return;
     }
@@ -182,10 +184,9 @@ pub fn waits(frame: u64) -> bool {
     recent(&LIST_AT) || (recent(&FRAME_AT) && matches!(FRAME.load(Relaxed), 3 | 6 | 7 | 8 | 9 | 12 | 13))
 }
 
-/// "You do not have enough room to carry this item." (after Take), with one
-/// button of the game's.
-pub fn case_full(frame: u64) -> bool {
-    FRAME_AT.load(Relaxed) + 5 > frame && FRAME.load(Relaxed) == 12
+/// The in-game frames' owner F (0: no level yet).
+pub fn owner() -> u32 {
+    OWNER.load(Relaxed)
 }
 
 /// The HUD's frame is in charge: play, and the moves that leave the player's
@@ -231,8 +232,25 @@ impl Act {
     }
 }
 
+/// Instead of a cell of the sheet: a case in the buttons' ring (Items).
+pub const CASE: (f32, f32) = (-1.0, -1.0);
+
+/// The Items page's case, `w` wide, centred at a point: its body, and the
+/// handle in three pieces.
+pub fn case_icon(at: (f32, f32), w: f32, c: [f32; 4]) -> Vec<Ui> {
+    let p = |x: f32, y: f32| (at.0 + (x - 0.5) * w, at.1 + (y - 0.3725) * w);
+    let poly = |v: &[(f32, f32)]| Ui::Poly(v.iter().map(|q| p(q.0, q.1)).collect(), c, c);
+    let (x, y) = p(0.0, 0.153);
+    vec![
+        Ui::RoundRect([x, y, w, 0.592 * w], 0.05 * w, c, c),
+        poly(&[(0.27, 0.16), (0.32, 0.03), (0.36, 0.0), (0.4, 0.06), (0.37, 0.16)]),
+        poly(&[(0.36, 0.0), (0.64, 0.0), (0.6, 0.06), (0.4, 0.06)]),
+        poly(&[(0.73, 0.16), (0.68, 0.03), (0.64, 0.0), (0.6, 0.06), (0.63, 0.16)]),
+    ]
+}
+
 /// One of a screen's buttons in the low row: the icon, its plate with label
-/// and key (the dead screen's too, dead.rs).
+/// and key (the dead screen's and the full case's too, dead.rs, casefull.rs).
 pub struct Low {
     pub label: &'static str,
     pub key: &'static str,
@@ -264,7 +282,15 @@ impl Low {
             crate::interact::glow(ui, (cx, CY), D);
         }
         ui.push(Ui::Circle((cx, CY), D / 2.0 * 0.86, rgba(INK, 0.35)));
-        ui.push(cell_icon(self.cell, (cx, CY), D, rgba(WHITE, 0.86)));
+        let c = rgba(WHITE, 0.86);
+        if self.cell == CASE {
+            // The sheet's own grey, as its icons beside it.
+            let c = [0.584, 0.616, 0.616, 1.0];
+            ui.push(Ui::Ring((cx, CY), 18.5, 21.6, c, c));
+            ui.extend(case_icon((cx, CY - 0.6), 20.4, c));
+        } else {
+            ui.push(cell_icon(self.cell, (cx, CY), D, c));
+        }
         ui.push(Ui::Label((x + PAD, LINE_Y), self.label.into(), LABEL, rgba(WHITE, 1.0)));
         ui.extend(actions::prompt(scheme, self.key, self.pad, (x + w - PAD - k / 2.0, LINE_Y), KEY));
     }
