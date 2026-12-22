@@ -635,6 +635,16 @@ fn direction(s: &mut State, aiming: bool, now: f64) -> (f32, f32) {
     stick_shape(s.left_stick(), aiming)
 }
 
+/// The keys that go a page back and on, on the round-button screens. Q and E
+/// turn a memo's pages; the merchant's lists have none (three rows at a time,
+/// not shown), and there E chooses.
+fn page_keys(nav: crate::round::Nav) -> (&'static [K], &'static [K]) {
+    match nav {
+        crate::round::Nav::Turn => (&[K::Q, K::PageUp], &[K::E, K::PageDown]),
+        _ => (&[K::PageUp], &[K::PageDown]),
+    }
+}
+
 /// The keys that do what Select, Next or Continue say. E with the others
 /// where it is the key shown; where Q and E turn pages it only does that.
 fn confirm_keys(shown: Confirm) -> &'static [K] {
@@ -1237,8 +1247,9 @@ fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
             _ => {}
         }
     }
-    let up = down(s, &[K::Q, K::PageUp], &[Button::LeftShoulder]);
-    let dn = down(s, &[K::E, K::PageDown], &[Button::RightShoulder]);
+    let (back_keys, on_keys) = page_keys(v.nav);
+    let up = down(s, back_keys, &[Button::LeftShoulder]);
+    let dn = down(s, on_keys, &[Button::RightShoulder]);
     for (on, which, by) in [(up, "page back", -crate::shop::PAGE), (dn, "page on", crate::shop::PAGE)] {
         let hit = pressed(s, which, on);
         if hit && v.nav == Nav::Pages {
@@ -3040,6 +3051,18 @@ mod tests {
             assert_eq!(shown.key() == "E", e);
             assert!([K::Return, K::KpEnter, K::Space].iter().all(|k| keys.contains(k)));
         }
+    }
+
+    /// On the merchant's lists E buys, sells and selects, and only that.
+    #[test]
+    fn e_never_pages_the_merchants_lists() {
+        use crate::round::Nav;
+        let (back, on) = page_keys(Nav::Pages);
+        assert!(!back.contains(&K::Q) && !on.contains(&K::E));
+        assert!(back.contains(&K::PageUp) && on.contains(&K::PageDown));
+        let (back, on) = page_keys(Nav::Turn);
+        assert!(back.contains(&K::Q) && on.contains(&K::E));
+        assert!(confirm_keys(crate::round::View::new().confirm).contains(&K::E));
     }
 
     /// The press that chose "Equip" doesn't turn the page it leads to, held or

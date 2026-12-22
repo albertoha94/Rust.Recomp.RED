@@ -447,14 +447,8 @@ pub fn view(h: &Host, frame: u64) -> Option<View> {
             if rows > 1 {
                 v.rail.push(Rail::Move("ud"));
             }
-            if long {
-                v.rail.push(Rail::Page);
-            }
             v.nav = if long { Nav::Pages } else { Nav::Rows };
             if p.kind == Kind::List {
-                // Q and E turn these lists' pages; Enter also when they are
-                // too short to (it must not change while the player sells).
-                v.confirm = Confirm::Enter;
                 v.touch = Some(SLOTS);
                 // While it slides, only with enough of the row in sight.
                 v.focus = now.map(|r| top(h, i, list, r)).filter(|t| (SLOTS[1] - 12.0..=SLOTS[1] + SLOTS[3] - ROW + 12.0).contains(t)).map(|t| [51.0, t + 2.0, 372.0, 36.0]);

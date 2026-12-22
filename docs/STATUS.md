@@ -77,7 +77,7 @@ has the focus; losing the focus in gameplay opens the phone, the game's pause):
 | "You Are Dead": retry, quit | E / Enter / Space, Esc / Backspace / right click | A, B |
 | "Results" after a Mercenary run: retry, scores | E / Enter / Space, Esc / Backspace / right click | A, B |
 | Save lists (Load Game): five rows | Q / E (also Page Up / Down; wheel, drag) | LB / RB |
-| Merchant: move, a page (Buy, Sell, weapon list), $ / hand, back | Up / Down (wheel), Q / E, Enter / Space (E too where it doesn't page: menu, questions, upgrades), Esc / Backspace / right click | D-pad / stick, LB / RB, A, B |
+| Merchant: move, a page (Buy, Sell, weapon list), $ / hand, back | Up / Down (wheel), Page Up / Down (three rows, not shown), E / Enter / Space, Esc / Backspace / right click | D-pad / stick, LB / RB, A, B |
 | Security keypad: type, press the key in the box, clear, leave | 0-9 * # (also the numpad), E / Enter / Space, Backspace, Esc / right click | D-pad + A, A, X (Switch Y), B |
 | Memo: pages, close | Left / Right, Esc / Backspace / right click | D-pad / stick, B |
 | Recomp settings: change, switch / Reset, back | Left / Right (click, wheel, drag), E / Enter / Space, Esc / Backspace / right click | D-pad / stick, A, B |
@@ -140,7 +140,7 @@ About, story pages, radio, the phone's map / items / log and key items / options
 by arrows / W A S D / D-pad / left stick (repeat after 0.22 s, then every 0.055 s) or by the mouse; the box
 starts on the first entry the game has enabled, and greyed entries are never stepped onto or hovered
 (`screens::Cond`, read from the game's save manager, below). E / Enter / Space / A select, E being the key shown; where Q / E turn pages (the phone's pages, the save
-lists, the merchant's lists) Enter is shown and E only pages (2026-12-18, `actions::Confirm`). Esc / Backspace / B / right
+lists) Enter is shown and E only pages (2026-12-18, `actions::Confirm`). Esc / Backspace / B / right
 click go back; in the phone Tab / Y also close it and Q / E (LB / RB) turn the pages. **Items** (2026-12-14,
 `phone.rs`): up / down / the wheel move the game's own selection, the box is on the selected row (any of the three
 slots), Enter / A open its actions page; the hand icon is not drawn and its place takes no click. The small arrows

@@ -692,8 +692,8 @@ Facts per page: `docs/design/phone-log-2026-12-16.md`; pictures: `build/review-2
 ## 2026-12-18: E instead of Enter, the phone icon gone, the title credit (mock `mocks-e-key`, approved)
 
 - **E / Enter**: `actions::Confirm` says which key a screen shows, and `input.rs` `confirm_keys` takes the keys from the same value,
-  so what is shown is what works. Enter where Q / E turn pages: the phone's paged screens, the save lists, the merchant's lists
-  (`round::View::confirm`, set in `shop.rs`); E everywhere else. New: E also answers "Quit game?", the chapter end, the unlock
+  so what is shown is what works. Enter where Q / E turn pages: the phone's paged screens, the save lists (the merchant's
+  lists too until 2026-12-21, see below); E everywhere else. New: E also answers "Quit game?", the chapter end, the unlock
   notices, the keypad, the merchant's menu, questions and upgrades. One press, one screen: held presses go stale when a screen
   changes (`presses_done`, `round::serial`); checked by holding E through every one of these.
 - **Phone icon**: `hud.rs` `phone_icon` hides cell (7,3) near the top left in every mode (the HUD is also drawn a frame or two
@@ -1173,3 +1173,11 @@ stopped every time: 1.1.1 7 of 7, 1.2.1 8 of 8, with the shotgun or without it. 
   (`event+4`), not only Leon. The same on 1.2.1. Checking the actor kept Take 24 of 24 in a trial copy.
   A weapon written into the inventory (never picked up, no model) stops the game when the phone closes after Equip
   (`call to 0: lr=0xfbb85`), 1.2.1 too: a test artifact only.
+
+## 2026-12-21: E on the merchant's lists, no "Page"
+
+The user: "For the tune up, since there is no paging, Design it E for Select", and on Buy: "there isnt really a page here"; then "E on all three".
+Buy, Sell and Tune-up's weapons are single scrolling lists; Q / E only jumped three rows. Now E buys, sells and selects (`shop.rs` no longer
+sets `Confirm::Enter`), the rail has Move alone, and `input.rs` `page_keys` gives Q / E as page keys only to memos (`Nav::Turn`). Page Up /
+Page Down and LB / RB still jump three rows, not shown. **Checked** on Windows in a hidden run: each list by E, Q does nothing, one purchase and one
+sale through the question's Yes, Enter, A, the jumps; the same on the Mac and the Deck. A 6-page memo still turns by Q / E, arrows and Page keys.
