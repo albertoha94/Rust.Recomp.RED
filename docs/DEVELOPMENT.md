@@ -816,6 +816,14 @@ The game's own 36 (table under "Achievements" above) go to RecompLauncher's "Rec
 kept over a lost connection, sent as `earlier` on the next start; Continue; no launcher at all. **Not checked:** the real
 launcher, and earning them by playing (the tests call the game's unlock without its condition).
 
+**2026-12-21: two notices at once** (the user, playing 1.2.2 in the real launcher: the game's popup showed too). The launcher says
+`quiet` after `hello` whenever it shows the notices itself, and its rules want the game's own hidden (SPEC.md, "launcher to recomp"). `launcher.rs`
+dropped that line, written before the popup existed. Now `launcher::quiet()` is true while the connection it came on lasts, and
+`achievements_ui.rs` neither shows nor keeps a popup then; after a lost connection the popup shows again until the next `quiet`. The
+same as RE4's. The page in Extras and the events sent are as before.
+**Checked** in hidden runs with a stand-in launcher: `quiet` = no popup, the event sent once; connection cut = the popup shows; `quiet` again =
+none; no launcher = the popup as before. Not checked: the real launcher.
+
 ## 2026-12-19: achievements in the game
 
 Popup, a row in Extras and the page of 36 (mock approved: `build/review-2026-12-14/mocks-achievements`).

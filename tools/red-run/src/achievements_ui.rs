@@ -306,6 +306,14 @@ impl Popups {
         Popups { waiting: VecDeque::new(), now: None, alpha: 0.0, pause: 0.0, last: 0.0 }
     }
 
+    /// RecompLauncher shows the notices (launcher.rs `quiet`): nothing is up
+    /// or waits. What was to come here goes to the launcher as an event too.
+    fn hush(&mut self) {
+        self.waiting.clear();
+        self.now = None;
+        (self.alpha, self.pause) = (0.0, 0.0);
+    }
+
     /// A frame `dt` seconds after the last: what to show and how visible.
     fn step(&mut self, dt: f32, place: Place) -> Option<(Item, f32)> {
         let free = place == Place::Free;
@@ -371,6 +379,9 @@ pub fn popup(now: f64, place: Place) -> Vec<Ui> {
     let dt = if p.last == 0.0 { 0.0 } else { (now - p.last).clamp(0.0, 0.1) };
     p.last = now;
     let before = p.alpha > 0.0;
+    if crate::launcher::quiet() {
+        p.hush();
+    }
     let shown = p.step(dt as f32, place);
     if shown.is_some() != before && std::env::var_os("RED_INPUTLOG").is_some() {
         println!("popup: {}, frame {}", shown.as_ref().map_or("gone", |s| &s.0.name), crate::frames());
@@ -412,6 +423,17 @@ mod tests {
         assert_eq!(seen.iter().map(|s| s.0.as_str()).collect::<Vec<_>>(), ["0", "1", "2"]);
         assert!(seen.iter().all(|s| (3.5..4.1).contains(&s.1)), "{seen:?}");
         assert_eq!(run(&mut with(5), 20.0, |_| Place::Free)[0].0, "5 achievements");
+    }
+
+    #[test]
+    fn the_launchers_notice_replaces_it() {
+        let mut p = with(2);
+        assert_eq!(run(&mut p, 1.0, |_| Place::Free).len(), 1);
+        p.hush();
+        assert!(run(&mut p, 20.0, |_| Place::Free).is_empty());
+        // The launcher gone: a new one shows.
+        p.waiting.push_back(Item { name: "later".into(), points: 10 });
+        assert_eq!(run(&mut p, 6.0, |_| Place::Free)[0].0, "later");
     }
 
     #[test]

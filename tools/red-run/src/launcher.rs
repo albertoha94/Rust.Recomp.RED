@@ -21,8 +21,8 @@
 //!   `LIST`;
 //! - `casual` when a test switch plays for the player.
 //!
-//! The launcher's `quiet` (it shows its own notice) needs nothing here: the
-//! game has no notice of its own.
+//! The launcher's `quiet` (it shows its own notice): while the connection it
+//! came on lasts, `quiet()` is true and achievements_ui.rs shows no popup.
 //!
 //! Test mode, without the launcher: `RL_ACH_TEST=1`, or the list file
 //! (tools/release/achievements-list.json) to check the names against it. Every
@@ -32,6 +32,7 @@
 use serde_json::{json, Value};
 use std::collections::VecDeque;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -85,6 +86,13 @@ enum Out {
 }
 
 static OUT: OnceLock<Option<Out>> = OnceLock::new();
+/// The launcher said `quiet` on the connection there is now.
+static QUIET: AtomicBool = AtomicBool::new(false);
+
+/// The launcher shows the notices: the game's own popup stays away.
+pub fn quiet() -> bool {
+    QUIET.load(Relaxed)
+}
 
 fn send(v: Value) {
     match OUT.get() {
@@ -158,7 +166,11 @@ fn run(session: &str, s: &Shared, retry: Duration) {
             Ok(c) => {
                 println!("launcher: connected{}", if seen { " again" } else { "" });
                 seen = true;
-                match talk(c, s) {
+                let end = talk(c, s);
+                if QUIET.swap(false, Relaxed) {
+                    println!("launcher: the game shows its popup again");
+                }
+                match end {
                     Ok(()) => break,
                     Err(e) => println!("launcher: connection lost ({e})"),
                 }
@@ -244,12 +256,20 @@ fn talk(mut c: Conn, s: &Shared) -> io::Result<()> {
 /// A line from the launcher; true when it is the list.
 fn heard(line: &[u8]) -> bool {
     let Ok(v) = serde_json::from_slice::<Value>(line) else { return false };
-    // (`peek` reads a console's memory, which this game doesn't have.)
-    let list = v["t"] == "list";
-    if list {
-        println!("launcher: list received ({} achievements)", v["achievements"].as_array().map_or(0, |a| a.len()));
+    match v["t"].as_str() {
+        Some("list") => {
+            println!("launcher: list received ({} achievements)", v["achievements"].as_array().map_or(0, |a| a.len()));
+            true
+        }
+        Some("quiet") => {
+            if !QUIET.swap(true, Relaxed) {
+                println!("launcher: it shows its own notices, the game's popup is hidden");
+            }
+            false
+        }
+        // (`peek` reads a console's memory, which this game doesn't have.)
+        _ => false,
     }
-    list
 }
 
 // ---- The connection. `read` returns 0 when there is nothing to read now (an
@@ -462,6 +482,7 @@ mod tests {
             assert_eq!(line(&mut a)["t"], "hello");
             a.get_mut().write_all(b"{\"t\":\"list\",\"achievements\":[]}\n{\"t\":\"quiet\"}\n").unwrap();
             assert_eq!(line(&mut a)["t"], "list_ok");
+            assert!(quiet());
             s.push(json!({"t": "event", "name": "one"}));
             assert_eq!(line(&mut a)["name"], "one");
             drop(a);
@@ -470,6 +491,7 @@ mod tests {
             s.push(json!({"t": "event", "name": "two"}));
             let mut b = BufReader::new(l.accept().unwrap().0);
             assert_eq!(line(&mut b)["t"], "hello");
+            assert!(!quiet(), "the new connection hasn't said quiet");
             assert_eq!(line(&mut b)["name"], "two");
             s.push(json!({"t": "event", "name": "last"}));
             s.close(Duration::from_secs(5));
