@@ -65,7 +65,7 @@ it yet, please report what you find.
 | Phone: map, items, log, notes, key items and options with keys, controller and mouse | ✅ Tested |
 | Load Game, merchant, security keypad, memos, radio, results, "You Are Dead", Mercenary menus | ✅ Tested |
 | No room for an item: the screen shows the item, how full the case is and what the item needs; **Items** (Tab) opens the phone there to make room | ✅ Tested with keyboard, mouse and simulated controllers |
-| Achievements: the game's own 36, which the iOS game never shows. A popup at the bottom when you earn one, all of them under Extras > Achievements, and reported to [RecompLauncher](https://recomplauncher.com) when it starts the game (the popup stays away while the launcher shows its own) | ⚠️ Tested with the game's own unlock call and a stand-in for the launcher; not yet with the real launcher |
+| Achievements: the game's own 36, which the iOS game never shows. A popup at the bottom when you earn one, all of them under Extras > Achievements, and reported to [RecompLauncher](https://recomplauncher.com) when it starts the game (the popup stays away while the launcher shows its own) | ✅ Tested, also with the real launcher on Windows |
 
 ## Playing it
 
@@ -102,7 +102,7 @@ or isn't the unedited game.
   install. Data goes in `~/.local/share/Rust.Recomp.RED/` (`game/`, `home/`). To play from Gaming Mode, add the
   AppImage to Steam as a Non-Steam Game.
 - **[RecompLauncher](https://recomplauncher.com):** each package carries the launcher's file (`recomplauncher.json`; on macOS use the `-macos-arm64.zip`).
-  ⚠️ Not tested in the launcher yet.
+  ✅ Tested on Windows: installing, updating and playing. ⚠️ Not tried in the launcher on macOS or the Steam Deck yet.
 
 ### Building it from your own copy
 
