@@ -1,6 +1,6 @@
 [package]
 name = "red-analyze"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 description = "Analysis and recompiler for the Resident Evil: Degeneration source port (reads the user's own .ipa)"
 

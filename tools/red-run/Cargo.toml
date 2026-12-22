@@ -1,6 +1,6 @@
 [package]
 name = "red-run"
-version = "1.2.2"
+version = "1.2.3"
 edition = "2021"
 description = "Runs the recompiled game natively from the user's own .ipa (Phase 3)"
 
