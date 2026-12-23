@@ -87,6 +87,7 @@ mod take;
 mod casefull;
 mod touch;
 mod trackpad;
+mod treasures;
 mod tutorial;
 mod uikit;
 mod watchdog;

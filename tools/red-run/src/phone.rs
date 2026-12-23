@@ -242,6 +242,9 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32, frame: u64) {
                 MOVE.store(0, Relaxed);
                 CHOOSE.store(0, Relaxed);
                 crate::pda::opened();
+                if p.addr == PAGES[MAP].addr {
+                    crate::treasures::opened(h, c);
+                }
             }
             (3, a) if a == PAGES[MAP].addr => crate::pda::step_map(h, c, page),
             (3, a) if a == PAGES[NOTE].addr => crate::pda::step_note(h, c, page),

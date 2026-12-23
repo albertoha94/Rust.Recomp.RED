@@ -22,6 +22,12 @@ const LINES: [(&str, &[(u8, u8)]); 10] = [
     ("xyz", &[(1, 12), (15, 14), (31, 10)]),
 ];
 
+/// The two accented capitals the port writes: in the font's second sheet (as
+/// big as the first), on its first line, and how high they are: under them
+/// that line has the dots of the letters below.
+const SECOND: [(char, u8, u8); 2] = [('Ä', 19, 17), ('É', 71, 14)];
+const SECOND_HIGH: f32 = 22.0;
+
 /// Space after a letter, as the game sets its menus (measured 2026-12-19).
 fn gap(ch: char) -> f32 {
     match ch {
@@ -56,6 +62,41 @@ pub fn layout(text: &str) -> (Vec<(f32, [f32; 3])>, f32) {
     (v, end)
 }
 
+/// A letter's picture: in the font's second sheet or its first, x, y, w, h.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Picture {
+    pub second: bool,
+    pub at: [f32; 4],
+}
+
+/// As `layout`, with the accents, and with numbers set about as the game sets
+/// its own (the money, the case; to a point or so, measured 2026-12-23):
+/// closer after a digit, a little apart before a "1" and a "/". (The port's older lines keep
+/// `layout`: they were approved with it.)
+pub fn set(text: &str) -> (Vec<(f32, Picture)>, f32) {
+    let (mut x, mut end) = (0.0, 0.0);
+    let mut v: Vec<(f32, Picture)> = Vec::new();
+    for ch in text.chars() {
+        let second = SECOND.iter().find(|s| s.0 == ch).map(|s| Picture { second: true, at: [s.1 as f32, 0.0, s.2 as f32, SECOND_HIGH] });
+        let Some(p) = second.or_else(|| find(ch).map(|(sx, sy, w)| Picture { second: false, at: [sx, sy, w, LINE] })) else {
+            x += SPACE;
+            continue;
+        };
+        if matches!(ch, '1' | '/') && !v.is_empty() {
+            x += 1.0;
+        }
+        v.push((x, p));
+        end = x + p.at[2];
+        x = end
+            + match ch {
+                '0'..='9' | '/' | '$' => 1.0,
+                'Ä' => gap('A'),
+                _ => gap(ch),
+            };
+    }
+    (v, end)
+}
+
 pub fn width(text: &str) -> f32 {
     layout(text).1
 }
@@ -78,6 +119,18 @@ mod tests {
                 assert!((l.0 + left - x).abs() < 1.6, "{text}: {} for {x}", l.0 + left);
             }
         }
+    }
+
+    /// The money against the game's (points, a 1080p screenshot): $3000 from
+    /// 368.3 to 426.1.
+    #[test]
+    fn numbers_as_the_game_sets_them() {
+        assert!((set("$3000").1 - 57.8).abs() < 1.5, "{}", set("$3000").1);
+        // Words as before, an accented letter with its own width.
+        assert_eq!(set("TESOROS").1, width("TESOROS"));
+        assert_eq!(set("TRÉSORS").1, width("TRESORS") - 13.0 + 14.0);
+        let (v, _) = set("É1");
+        assert_eq!((v[0].1.second, v[0].1.at, v[1].1.second), (true, [71.0, 0.0, 14.0, 22.0], false));
     }
 
     #[test]

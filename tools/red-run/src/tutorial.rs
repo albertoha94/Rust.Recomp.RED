@@ -127,8 +127,8 @@ fn number(h: &Host, id: u32) -> Option<u32> {
     None
 }
 
-/// The language of the texts loaded now.
-fn language(h: &Host) -> Option<usize> {
+/// The language of the texts loaded now (its place in LANGUAGES).
+pub fn language(h: &Host) -> Option<usize> {
     let t = h.rd32(TEXTS);
     if t == 0 {
         return None;

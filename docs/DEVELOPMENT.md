@@ -1280,3 +1280,35 @@ turn and the line under the first timed circles spoke of touching the screen. No
   out, a volume after closing with Settings open; old saves continue at the same place; the hints in English and German whole, those met in play come
   and go. In one of two Mac runs the door hint still stood 400 frames after E (about 200 in the other, 180 on Windows): not explained.
 - **Not checked:** talk and both window hints met in play, real controllers, Gaming Mode, wording by native speakers.
+
+## 2026-12-23: the treasure counter on the Map (`treasures.rs`)
+
+Spec `docs/design/treasure-counter-2026-12-23.md`, look A1, approved by the user the same day: "TREASURES 5/17" in the light bar of the phone's Map page,
+from the start of the story. A player had looked for all treasures three times; the game counts them and never says so.
+
+- **The numbers are the game's.** The count is the byte S+0xdc (S = `*(0x238d18)`, the running record). The total is the game variable
+  `AchTreasureCount` (17), found as the game does at 0x9b0a0: virtual +0x5c of `*(0x238cf8)` (this, name, 1), the value at +0x10. It is asked for when
+  the Map opens (phone.rs, message kind 1). No variable, a total out of 1 to 255 or a count above it: nothing is written.
+- **Only in the story.** Virtual +0x34 of the mode object `*(0x238d80)`: 1 story, 2 Mercenary, 3 the title. Mercenary's phone has a Map too.
+- **Drawn** with the page's other port pieces (pda.rs `frame`), so in the same frames as the page. `Ui::GameSet`: the game's menu font with
+  accents (`gamefont.rs` `set`; the É and the Ä are in the font's second sheet, `ed2826946005905e`) and its numbers' closer spacing. The mipmap bias
+  makes the smaller letters as sharp as the money beside them.
+- **Brightness:** the game puts it over its whole picture at the end (0x92ba8 -> 0x9bdb4: scale at `*(0x238d1c)` + 0x198, 2048 = as drawn, 0x733 the
+  normal setting), before the port draws. `ink` applies the same to the line's colour, so it stays the money's; its two factors are measured at all 16
+  settings. The rest of the port's drawing on the phone (action bar, floor labels) does not follow Brightness.
+- **Money** stops at $99999: `MaximumMoneyCap`, at 0x7874c, which every gain goes through. Even "$444444" (from x 332) is clear of the text (to x 321).
+- **The treasures' rules, all the game's own** (hidden runs of the same day): there are exactly 17 in a playthrough, none to spare, and the count starts
+  at 0 with New Game. A box counts as emptied when it **breaks**: leave the level with the treasure on the floor and it is gone for good. The two
+  gold watches in Security: the second isn't made while the first still lies there. Count and emptied boxes are kept in one record: death, Continue and
+  Load Game bring both back together. "Leon, Kleptomaniac" comes 5 s after the 17th.
+- **Treasure Map:** gold stars on the map, for the level Leon is in; legend and bar stay as they are. A lying treasure's star goes when it is
+  taken; a box's star was still there after the box broke (one box, same visit).
+- **Test:** `*(node)` 0x11f894 is the big node (previous place at +0x6c); a lying treasure has a smaller one that ends before that: writing there
+  breaks the heap and stops the game at the next Retry.
+- **Checked** on Windows, hidden runs: 0/17 in a new game; a treasure really taken, 0 to 1, and 16 (set by hand) to 17 with the achievement 5 s later;
+  death and Retry, the next level, Continue after a restart, Load Game (auto-save and chapter). Five languages chosen at the title; Xbox, PS5,
+  Switch and Deck labels; 1920x1080, 1280x720, 1280x800, 800x1000, 480x320; Original and upscaled graphics; the scheme notice; $99999. Nothing on the
+  other pages, an open note, the title, the merchant or Mercenary's phone (both stages). Six page turns frame by frame, keys and pad: always in the same frame as the
+  page. Before / after: 0 pixels differ outside the text. (Moved with a held key the map can stand 1 point elsewhere, on 1.2.3 too: `travel` goes by
+  the clock.) No loss of speed seen. The Mac and the Deck pass the same checks. **Not checked:** 17 treasures taken in one
+  playthrough with the counter up, real controllers, Gaming Mode.

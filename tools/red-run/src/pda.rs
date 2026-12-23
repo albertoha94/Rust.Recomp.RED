@@ -240,6 +240,7 @@ pub fn frame(h: &Host, frame: u64, scheme: Scheme) -> Vec<Ui> {
             if floor > 0 && n > 1 {
                 floor_button(&mut ui, scheme, DOWN_AT, MINUS, ("-", "LT"), "down");
             }
+            ui.extend(crate::treasures::line(h));
         }
         Some((phone::NOTE, page)) => {
             let (at, n) = pages(h, page);

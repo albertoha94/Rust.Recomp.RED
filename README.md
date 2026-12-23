@@ -63,6 +63,7 @@ it yet, please report what you find.
 | Cutscenes: **Skip** shows (one slim row under the subtitles) and works only while the game's own skip arrow is up, with a click sound; the radio's Next and Skip have sounds too | ✅ Tested |
 | Memos: Q / E (LB / RB) turn the pages; the arrows and the D-pad too | ✅ Tested |
 | Phone: map, items, log, notes, key items and options with keys, controller and mouse | ✅ Tested |
+| Treasure counter: the phone's Map shows how many of the 17 treasures you have in this playthrough, in the game's five languages | ✅ Tested with keyboard and simulated controllers |
 | Load Game, merchant, security keypad, memos, radio, results, "You Are Dead", Mercenary menus | ✅ Tested |
 | No room for an item: the screen shows the item, how full the case is and what the item needs; **Items** (Tab) opens the phone there to make room | ✅ Tested with keyboard, mouse and simulated controllers |
 | Achievements: the game's own 36, which the iOS game never shows. A popup at the bottom when you earn one, all of them under Extras > Achievements, and reported to [RecompLauncher](https://recomplauncher.com) when it starts the game (the popup stays away while the launcher shows its own) | ✅ Tested, also with the real launcher on Windows |

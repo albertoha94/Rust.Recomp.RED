@@ -225,6 +225,9 @@ pub unsafe fn on_upload(g: &mut dyn GLES, target: u32, level: i32, fmt: u32, typ
     if key == MENU_FONT {
         MENU_FONT_TEX.store(tex, std::sync::atomic::Ordering::Relaxed);
     }
+    if key == MENU_FONT_2 {
+        MENU_FONT_2_TEX.store(tex, std::sync::atomic::Ordering::Relaxed);
+    }
     if let Some(i) = KNOBS.iter().position(|k| *k == key) {
         KNOB_TEX[i].store(tex, std::sync::atomic::Ordering::Relaxed);
     }
@@ -288,6 +291,14 @@ static MENU_FONT_TEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU3
 pub fn menu_font_tex() -> Option<u32> {
     Some(MENU_FONT_TEX.load(std::sync::atomic::Ordering::Relaxed)).filter(|&t| t != 0)
 }
+/// Its second sheet (128 x 256): the accented letters.
+const MENU_FONT_2: u64 = 0xed2826946005905e;
+static MENU_FONT_2_TEX: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Its GL texture, if uploaded.
+pub fn menu_font_2_tex() -> Option<u32> {
+    Some(MENU_FONT_2_TEX.load(std::sync::atomic::Ordering::Relaxed)).filter(|&t| t != 0)
+}
 /// The knob of the Settings sliders, at the title and in the phone (32 x 32).
 const KNOBS: [u64; 2] = [0xddaa440a70724b20, 0x27481eccfbb75fb5];
 static KNOB_TEX: [std::sync::atomic::AtomicU32; 2] = [std::sync::atomic::AtomicU32::new(0), std::sync::atomic::AtomicU32::new(0)];
@@ -332,6 +343,7 @@ pub fn on_delete(names: &[u32]) {
         let _ = ICON_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = GLOW_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = MENU_FONT_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
+        let _ = MENU_FONT_2_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         let _ = SMALL_FONT_TEX.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
         for t in PAD_TEX.iter().chain(&KNOB_TEX) {
             let _ = t.compare_exchange(n, 0, std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed);
