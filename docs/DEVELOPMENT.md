@@ -1170,7 +1170,7 @@ stopped every time: 1.1.1 7 of 7, 1.2.1 8 of 8, with the shotgun or without it. 
   **Not checked:** a grab shaken off, real controllers, sound by ear, chapter 5's door on the Mac and the Deck.
 - **Found on the way, not changed:** with Leon standing on an item and facing away, Take goes while a zombie is in a door's area
   (chapter 2: `M2_PlaneExit_Zombie1` in `DoorPrefab`'s, 10 m away): `player.rs` `IN_VOLUME` sets `OTHER` for any actor
-  (`event+4`), not only Leon. The same on 1.2.1. Checking the actor kept Take 24 of 24 in a trial copy.
+  (`event+4`), not only Leon. The same on 1.2.1. Checking the actor kept Take 24 of 24 in a trial copy. Fixed 2026-12-22 (below).
   A weapon written into the inventory (never picked up, no model) stops the game when the phone closes after Equip
   (`call to 0: lr=0xfbb85`), 1.2.1 too: a test artifact only.
 
@@ -1223,3 +1223,15 @@ The user, 2026-12-21: "I was fighting a boss and equipped the shotgun, i think i
   With the fix, no stop, in brackets the hits that ran the repaired code: Windows 103 shotgun hits (42) on the three Tyrants and zombies, Mac 24 (16)
   and Deck 31 (13) on the first Tyrant. A zombie is thrown to the ground and gets up; the Tyrant doesn't flinch, after other hits neither. An
   installed 1.2.2 runs its setup once more and has the repaired code. **Not checked:** other weapons, the original's look on a phone.
+
+## 2026-12-22: Take went while a zombie stood in a door's area
+
+- **Cause.** The game asks every object about every character (0xc4df8, event +0 0 = inside, +4 who). `player.rs` `IN_VOLUME` counted anybody inside a
+  door's or ladder's volume as "another action in reach" (`OTHER`), and near an item that switches the port's any-facing rule off. A zombie at a
+  door 10 m away was enough, so Take came and went with Leon standing on the item and facing away. Chapter 2, `M2_PlaneExit_Zombie1` in `DoorPrefab`'s.
+- **Fix.** Only the player counts (`by_player`).
+- **Checked** on Windows in hidden runs, before / after on the same save. Zombie held in the area, Leon on the item in 8 directions, three times: Take in
+  4 of 8 each time / 8 of 8; zombie 6 m further: 8 of 8 both. 24 arrivals facing away: kept 6 (16 in an earlier run) / 24. As before with Leon himself in
+  a door's area beside an item (Open, no flicker), and the prompt's fade and its 0.25 s of grace. E opens the first
+  chapter's door, the staff area's exit and the door that ends chapter 2 on both; the merchant's pages pass their old checks. **Not checked:** the
+  merchant's Talk prompt (a test could not get to him); in the code the rule only ever turns the direction to an item.

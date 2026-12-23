@@ -31,8 +31,10 @@
 //! volume (about 650 units deep for an item, 1000 = 1 m) and faces its centre
 //! within `MaxInteractAngle` (512 = 45 degrees, 0xc4f68). Standing on an
 //! item, its centre is beside or behind the player, so the offer flickered or
-//! went. Within NEAR of an item the port lets any facing do, unless another
-//! kind of object (a door, a ladder) is in reach too.
+//! went. Within NEAR of an item the port lets any facing do, unless the
+//! player is in reach of another kind of object (a door, a ladder) too. The
+//! game asks every object about every character: a zombie in a door's volume
+//! is not the player there (2026-12-22).
 
 /// The game thread, once a step, before the game walks its playing sounds: E
 /// may stop them (sound.rs).
@@ -57,7 +59,7 @@ const SLASH_NEXT: u32 = 0x2ed;
 const AUTO_AIM: u32 = 0x128;
 
 /// The offer: an object checks its volume (0xc4df8: r0 the object, r1 the
-/// event: [0] 0 = inside, [4] who) and its angle (0xc4f68: r0 the object, r1
+/// event: +0 0 = inside, +4 who) and its angle (0xc4f68: r0 the object, r1
 /// who, r2 the direction to it).
 const IN_VOLUME: u32 = 0xc4df8;
 const IN_ANGLE: u32 = 0xc4f68;
@@ -72,8 +74,8 @@ const NEAR: f32 = 450.0;
 /// An item's offer stands this long after it ended (the prompt's fade-out).
 const GRACE: f64 = 0.25;
 
-/// Game steps so far; the last one with an object other than an item in
-/// reach.
+/// Game steps so far; the last one with the player in reach of an object
+/// other than an item.
 static STEP: AtomicU64 = AtomicU64::new(10);
 static OTHER: AtomicU64 = AtomicU64::new(0);
 /// The item last offered and when (f64 bits).
@@ -110,6 +112,12 @@ pub fn act_done() -> bool {
 /// An item lying in the world.
 fn is_item(h: &Host, o: u32) -> bool {
     h.rd32(o) == ITEM_CLASS && h.rd32(h.rd32(o + 0x18) + 0x30) == TAKE
+}
+
+/// It is the player (`p`, 0: none) that is inside the volume, not another
+/// character (`who`).
+fn by_player(inside: bool, who: u32, p: u32) -> bool {
+    inside && p != 0 && who == p
 }
 
 /// The direction to the item to use instead of `(dx, dz)`: straight ahead
@@ -177,7 +185,8 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32) {
     let step = STEP.load(Relaxed);
     match addr {
         IN_VOLUME => {
-            if h.rd32(c.r[1]) == 0 && !is_item(h, c.r[0]) {
+            let inside = h.rd32(c.r[1]) == 0;
+            if by_player(inside, h.rd32(c.r[1] + 4), player(h)) && !is_item(h, c.r[0]) {
                 OTHER.store(step, Relaxed);
             }
             return;
@@ -285,5 +294,15 @@ mod tests {
         // Out of NEAR: the game's own angle.
         assert_eq!(near_direction(0, 500, 0), None);
         assert_eq!(near_direction(400, 400, 0), None);
+    }
+
+    #[test]
+    fn only_the_player_in_a_volume_counts() {
+        let (leon, zombie) = (0x4001_0000, 0x4002_0000);
+        assert!(by_player(true, leon, leon));
+        assert!(!by_player(true, zombie, leon));
+        assert!(!by_player(false, leon, leon));
+        // No player yet (loading).
+        assert!(!by_player(true, 0, 0));
     }
 }
