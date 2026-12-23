@@ -69,6 +69,7 @@ mod mouse_speed;
 mod shop;
 mod keypad;
 mod launcher;
+mod keep;
 mod laser;
 mod lzma;
 mod notes;
@@ -992,7 +993,7 @@ fn trace_setup() {
     let list = std::env::var("RED_TRACE_FN").unwrap_or_default();
     let traced: std::collections::HashSet<u32> =
         list.split(',').filter_map(|v| u32::from_str_radix(v.trim().trim_start_matches("0x"), 16).ok()).collect();
-    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(casefull::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()).chain(mouse_speed::hooks().iter()).chain(settings_ui::hooks().iter()).chain(lzma::hooks().iter()).chain(laser::hooks().iter()) {
+    for &a in traced.iter().chain([RENDER].iter().filter(|&&r| r != 0)).chain(airplay::hooks().iter()).chain(gamestate::hooks().iter()).chain(sound::hooks().iter()).chain(action::hooks().iter()).chain(player::hooks().iter()).chain(qte::hooks().iter()).chain(phone::hooks().collect::<Vec<_>>().iter()).chain(take::hooks().iter()).chain(casefull::hooks().iter()).chain(dead::hooks().iter()).chain(results::hooks().iter()).chain(menus::hooks().collect::<Vec<_>>().iter()).chain(sliders::hooks().iter()).chain(shop::hooks().collect::<Vec<_>>().iter()).chain(keypad::hooks().iter()).chain(notes::hooks().iter()).chain(achievements::hooks().iter()).chain(achievements_ui::hooks().iter()).chain(mouse_speed::hooks().iter()).chain(settings_ui::hooks().iter()).chain(lzma::hooks().iter()).chain(laser::hooks().iter()).chain(keep::hooks().iter()) {
         add_hook(a);
     }
     *TRACED.write().unwrap() = Some(traced);
@@ -1064,6 +1065,7 @@ pub(crate) unsafe extern "C" fn rc_trace(c: *mut Cpu, addr: u32) -> i32 {
     }
     sound::on_enter(host(), &mut *c, addr);
     laser::on_enter(host(), &mut *c, addr);
+    keep::on_enter(host(), &mut *c, addr);
     action::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     player::on_enter(host(), &mut *c, addr);
     qte::on_enter(host(), &mut *c, addr);

@@ -1235,3 +1235,19 @@ The user, 2026-12-21: "I was fighting a boss and equipped the shotgun, i think i
   a door's area beside an item (Open, no flicker), and the prompt's fade and its 0.25 s of grace. E opens the first
   chapter's door, the staff area's exit and the door that ends chapter 2 on both; the merchant's pages pass their old checks. **Not checked:** the
   merchant's Talk prompt (a test could not get to him); in the code the rule only ever turns the direction to an item.
+
+## 2026-12-22: the language was forgotten at the next start (`keep.rs`)
+
+- **Cause.** The language is a byte of the game's save (S+0x216) and is read at start, but the Language page never saves. The Settings page does, when it
+  closes (0xd1b28). On the phone the save at the end of the main loop (0x776cc, the Home button) kept the rest; the port's process ends without
+  leaving that loop. For the same reason volumes, Brightness, Invert Y-Axis and Mirror Controls were lost if the window was closed with Settings open.
+- **Fix.** `keep.rs` watches S+0x208 to +0x217 once a step and makes the game's own save (0x8b6c4(S, 0)): a new language at once, the rest after standing
+  still for 0.25 s. Nothing is written at start or while playing.
+- **What is written.** The game's whole save file, its records as they were at the last checkpoint: the running health and time (S+0x78, +0xa8) are not
+  in it. Against the file before, only the setting's own byte and the checksum (Adler-32 of the first 19995 bytes, at 0x4e1b) differ. The game writes
+  `savedata1` and `savedata2` in turn and removes the other, as always: those two are not the player's save slots.
+- **Checked** on Windows in hidden runs. Before: seven languages picked, left by Quit, window close and kill, all seven gone at the next start.
+  After: all kept, English after a first start without a choice. Settings at the title and in the phone, page closed, then Quit: kept before and after;
+  page open, window closed: lost before, kept after. A language set in the middle of a level (by a test call, the phone has no Language row): language
+  and checksum aside the file is the same, Continue starts at the checkpoint with its health, items, money and time. First start: Continue and
+  Load Game stay grey after a pick. The new files load in the unfixed build. Mouse Speed has its own file and was always kept.
