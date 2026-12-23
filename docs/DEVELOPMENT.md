@@ -1251,3 +1251,32 @@ The user, 2026-12-21: "I was fighting a boss and equipped the shotgun, i think i
   page open, window closed: lost before, kept after. A language set in the middle of a level (by a test call, the phone has no Language row): language
   and checksum aside the file is the same, Continue starts at the checkpoint with its health, items, money and time. First start: Continue and
   Load Game stay grey after a pick. The new files load in the unfixed build. Mouse Speed has its own file and was always kept.
+
+## 2026-12-22: the tutorial texts name the keys (`tutorial.rs`)
+
+Spec and wording `docs/design/tutorial-texts-2026-12-22.md`, approved by the user the same day. The first chapter's 14 hints, the radio's line about the quick
+turn and the line under the first timed circles spoke of touching the screen. Now they say what to press on the device in use, in the game's five languages.
+
+- **How.** The game finds a text by id (0x530bc) in the table at 0x237d94: +0 count, +8 ids, +0xc numbers, +0x14 where the texts start, +0x18 each one's
+  distance from there. The port keeps its own texts in the game's heap and writes their distances into that list. No game file changes, no new setup.
+- **Again after a language change:** the entries are looked at on every step. The language is the loaded file's name (`*(0x238d84)` +4,
+  `IPHONE_ENGLISH`), not the saved byte, which can be 5, "the device's".
+- **When the words change.** A hint is looked up on every step it stands: it follows the device at once. The radio's and the circles' line are read
+  once, when they come up: a device change shows the next time.
+- **The aim hint stayed with the mouse.** It ends on the game's pad event 0x8038 (0xdaaa8); the mouse and the Deck's trackpad write the angles
+  themselves. `tutorial::aimed` sets its "happened" byte after 60 units (about 5 degrees), so a shaken mouse doesn't end it.
+- **Test**: a hint's text is its record's id: `*(hint + 0x1c) + 0x1c`, the hints in the list at `*(0x238d74)` +0x10. Written there, the
+  panel on screen shows any text.
+- **Checked** on Windows in hidden runs. The 14 hints on five devices, the radio's and the circles' line on keyboard and Xbox, in five languages: at most
+  4, 8 and 2 lines, nothing cut (`build/review-2026-12-22/tutorial-texts/`). The other 1137 texts of each language are unchanged. Every key named does
+  what the text says on all five devices. Met in play on keyboard: move, ladder, door, item, enter aim, exit knife, aim, fire and reload come and go, door,
+  item and reload with an Xbox pad too. The aim hint, unfixed, still stood after 640 units of mouse; now it goes with the mouse, the trackpad and the stick.
+- **"\n" breaks a line.** The English, Italian and Spanish line under the circles is broken in two on controllers: on one line it reached under the
+  D-pad drawn on the circle.
+- **Turn on the spot** (`tutorialMove2`) came up in play on the Deck, straight after the move hint, and went with the stick. The Windows and
+  Mac runs never met it, on the unfixed build either (Windows); why is not known.
+- **No voice** says the old words: the radio pages start only `phonebuzz` and `ui_select`, the scene only effects.
+- **The Mac and the Deck**, all three changes of this day, hidden runs: Take 8 of 8 directions and 24 of 24 arrivals; the language kept after every way
+  out, a volume after closing with Settings open; old saves continue at the same place; the hints in English and German whole, those met in play come
+  and go. In one of two Mac runs the door hint still stood 400 frames after E (about 200 in the other, 180 on Windows): not explained.
+- **Not checked:** talk and both window hints met in play, real controllers, Gaming Mode, wording by native speakers.

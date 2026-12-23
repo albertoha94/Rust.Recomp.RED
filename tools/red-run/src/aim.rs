@@ -103,6 +103,7 @@ impl MouseAim {
         }
         if whole != (0.0, 0.0) {
             crate::player::aim_moved(h);
+            crate::tutorial::aimed(h, (whole.0.abs() + whole.1.abs()) as u32);
         }
         // Past the limits nothing is owed up / down.
         self.owed.1 -= whole.1;

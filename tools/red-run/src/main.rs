@@ -87,6 +87,7 @@ mod take;
 mod casefull;
 mod touch;
 mod trackpad;
+mod tutorial;
 mod uikit;
 mod watchdog;
 mod window;
@@ -1066,6 +1067,7 @@ pub(crate) unsafe extern "C" fn rc_trace(c: *mut Cpu, addr: u32) -> i32 {
     sound::on_enter(host(), &mut *c, addr);
     laser::on_enter(host(), &mut *c, addr);
     keep::on_enter(host(), &mut *c, addr);
+    tutorial::on_enter(host(), addr);
     action::on_enter(host(), &mut *c, addr, host().gfx.as_ref().map_or(0, |g| g.frames));
     player::on_enter(host(), &mut *c, addr);
     qte::on_enter(host(), &mut *c, addr);
