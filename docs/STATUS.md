@@ -101,7 +101,7 @@ minutes): near a door, a ladder, a raised edge, a window..., the game shows its 
 action (a second one while a door swings kicks it). The port knows it from game code: 0xcb910 (state 3 of the
 HUD's action-button state machine 0xcb8ca) runs every step while the icon is up (`gamestate::action`). E / A
 then do the action by the game's own call (0xe53c4, `player.rs`, 2026-12-14; a grab's Struggle and the kick still
-tap (435, 192)). Take: an item counts for 0.25 s after its offer ended and, within 45 cm, whichever way Leon faces
+tap (435, 192)). With the aim held or the knife out only Struggle counts (2026-12-24, issue #3). Take: an item counts for 0.25 s after its offer ended and, within 45 cm, whichever way Leon faces
 (the game: in its volume, about 65 cm, and within 45 degrees of its centre). **Centred prompt (mock 7, approved 2026-12-13, `interact.rs`):** the game's right-edge icon
 and glow are hidden for drawing (hud.rs); the port draws the game's icon cell 44 x 44 at (240, 258) with the
 game's glow (blue; red for a grab), a faint disc, and under it the plate "label [key]" (y 284-308, centred on

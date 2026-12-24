@@ -1396,3 +1396,26 @@ Data in Spanish (262), and Language's last row in French (340), Spanish (291), I
   `images.json` missing, `game.ipa` damaged. A fresh setup, moved, plays.
 - **What still holds a full path after a move:** the Desktop and Start menu shortcuts (`icon.rs`) and `home/shortcut.txt`, which keeps them from being made
   again: delete that file for new ones. `image.json` (three of them) and `prepare.log` too, but the game doesn't read those.
+
+## 2026-12-24: Struggle did nothing with the knife out (issue #3)
+
+- **Cause** (`input.rs`): E / A counted only with the aim let go and the knife away. In a grab the game puts the weapon away itself (state bytes `P+0x114` and
+  `P+0x124` both 0), but `gamestate::aiming` says "not aiming" only while Leon walks, so the port's `knife_up` stayed on for the whole grab, and so did an aim
+  held down. The prompt showed all the same.
+- **Fix:** `interact_counts`: an urgent action (the grab, `Look.urgent`) counts whatever is up. It always touches the icon; an item just gone out of reach
+  no longer takes that press. Doors, items and kicks as before; under the controls picture still nothing.
+- **How the game counts:** each touch adds to `P+0x22c`; at 4096 Leon is free (0xe4e78). Five presses here. The zombie bites after about 180 frames.
+- **Measured** in real grabs (chapter 2, `build/test-scripts/issues-3-4/grab1.py`; frames from the grab, presses every 8 frames):
+
+  | Before the grab | 1.3.3's code | Now |
+  |---|---|---|
+  | nothing up, pressed at once | free at 42 | - |
+  | knife out, pressed at once | 22 presses, 0 count, bitten at 180 | free at 46 |
+  | nothing up, pressed after 45 | free at 84 | free at 84 |
+  | knife out, pressed after 45 | 17 presses, 0 count, bitten at 182 | free at 84 |
+  | aim held, or knife and aim, keyboard | aim held, at once: 22 presses, 0 count, bitten at 180 | free at 84 (at once: 46) |
+  | knife out / aim held, controller | - | free at 84 |
+
+- **After it** Leon has the weapon down, as before: F takes the knife out, slashes, puts it away, and aiming works. An aim held through the grab doesn't
+  raise the gun again until it is let go and pressed again (that code is as it was).
+- **Kick** (read in the code, not met in a run): offered only while a door opens, and with the weapon up the game doesn't offer the door at all.

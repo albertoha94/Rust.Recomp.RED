@@ -723,6 +723,14 @@ fn interact_press(s: &mut State, picture: bool) -> bool {
     fresh && !picture
 }
 
+/// An interact press does the game's action: a door, an item and so on with
+/// the weapon down (`up`: aim held or the knife out); a zombie's grab
+/// (`urgent`) always. The game drops the weapon in a grab but the port still
+/// took it as up, and Struggle did nothing (issue #3).
+fn interact_counts(urgent: bool, near: bool, up: bool) -> bool {
+    urgent || near && !up
+}
+
 /// Reload's button: X (the left face button; PS5 Square), on a Switch pad
 /// the printed Y (left), as in RE4 (the user's decision for every port,
 /// 2026-12-10).
@@ -972,16 +980,18 @@ fn gameplay(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64, active: bool) 
         log_input(|| format!("action icon {}, frame {frame}", if offered { "shown" } else { "gone" }));
     }
     let item = crate::player::item_recent(h);
-    if interact_press(s, controls::shown()) && (offered || item) && !s.aim_held && !s.knife_up {
-        let id = crate::action::id();
-        if crate::player::act(h) {
+    let id = crate::action::id();
+    let urgent = offered && crate::interact::look(id).is_some_and(|l| l.urgent);
+    if interact_press(s, controls::shown()) && interact_counts(urgent, offered || item, s.aim_held || s.knife_up) {
+        // A grab is the icon's, whatever lies in reach.
+        if !urgent && crate::player::act(h) {
             // An object in reach: done on the game's next step (player.rs).
             log_input(|| format!("interact, frame {frame}"));
         } else if id != 0 {
             tap(h, c, s, AIM_BUTTON);
             log_input(|| format!("interact (touch), frame {frame}"));
             // Not for a grab: E is pressed again and again to struggle.
-            if !crate::interact::look(id).is_some_and(|l| l.urgent) {
+            if !urgent {
                 s.used = Some((id, frame));
             }
         }
@@ -3275,6 +3285,22 @@ mod tests {
         interact_press(&mut s, false);
         s.pad.insert(Button::A);
         assert!(interact_press(&mut s, false));
+    }
+
+    #[test]
+    fn a_grab_takes_the_press_with_the_weapon_up() {
+        let id = crate::sound::hash;
+        let urgent = |t: &str| crate::interact::look(id(t)).is_some_and(|l| l.urgent);
+        // (urgent, offered or an item near, aim held or the knife out)
+        for up in [false, true] {
+            assert!(interact_counts(urgent("ID_Ingame_ShakeOff"), true, up));
+            // Doors, items, kicks: with the weapon down only.
+            for t in ["ID_Ingame_Open", "ID_Ingame_Take", "ID_Ingame_Kick", "ID_Ingame_ClimbUp", "ID_Ingame_Use"] {
+                assert_eq!(interact_counts(urgent(t), true, up), !up, "{t}");
+            }
+            assert!(!interact_counts(false, false, up));
+        }
+        // Under the controls picture there is no press at all (above).
     }
 
     #[test]
