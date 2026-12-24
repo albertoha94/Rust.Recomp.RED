@@ -386,7 +386,7 @@ fn run_cmd(mut cmd: Command, dir: &Path) -> Result<(), String> {
 }
 
 /// images.json with paths relative to the build folder, so it still works if
-/// the launcher moves the game's folder.
+/// the game's folder is moved.
 fn relative_images(out: &Path) -> Result<(), String> {
     let p = out.join("recomp/images.json");
     let s = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
@@ -395,8 +395,10 @@ fn relative_images(out: &Path) -> Result<(), String> {
         for key in ["path", "dir"] {
             if let Some(path) = im[key].as_str() {
                 let path = PathBuf::from(path);
-                let full = std::fs::canonicalize(out.join(&path)).unwrap_or(path);
-                if let Ok(rel) = full.strip_prefix(out) {
+                // `plain`, as `out` is: Windows' verbatim form never starts with it
+                // (up to 1.3.3 the paths stayed absolute there, issue #4).
+                let full = plain(std::fs::canonicalize(out.join(&path)).unwrap_or(path));
+                if let Some(rel) = full.strip_prefix(out).ok().filter(|r| !r.as_os_str().is_empty()) {
                     im[key] = serde_json::Value::String(rel.to_string_lossy().replace('\\', "/"));
                 }
             }
@@ -408,6 +410,34 @@ fn relative_images(out: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The list as red-analyze writes it (canonical paths: `\\?\` form on Windows)
+    /// comes out relative, in a folder with a space and other alphabets too.
+    #[test]
+    fn images_json_holds_no_absolute_path() {
+        let out = std::env::temp_dir().join(format!("red-prepare images Игры ゲーム {}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&out);
+        for d in ["recomp", "dylibs", "lib/libgcc"] {
+            std::fs::create_dir_all(out.join(d)).unwrap();
+        }
+        // As `run` makes it.
+        let out = plain(std::fs::canonicalize(&out).unwrap());
+        for f in ["game.ipa", "dylibs/libgcc_s.1.dylib"] {
+            std::fs::write(out.join(f), "x").unwrap();
+        }
+        let full = |f: &str| std::fs::canonicalize(out.join(f)).unwrap();
+        let v = serde_json::json!([
+            { "path": full("game.ipa"), "dir": ".", "base": null },
+            { "path": full("dylibs/libgcc_s.1.dylib"), "dir": "lib/libgcc", "base": "0x700000" },
+        ]);
+        let list = out.join("recomp/images.json");
+        std::fs::write(&list, v.to_string()).unwrap();
+        let done = relative_images(&out).map(|_| serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&list).unwrap()).unwrap());
+        let _ = std::fs::remove_dir_all(&out);
+        let done = done.unwrap();
+        assert_eq!((done[0]["path"].as_str(), done[1]["path"].as_str()), (Some("game.ipa"), Some("dylibs/libgcc_s.1.dylib")));
+        assert_eq!((done[0]["dir"].as_str(), done[1]["dir"].as_str(), done[1]["base"].as_str()), (Some("."), Some("lib/libgcc"), Some("0x700000")));
+    }
 
     /// FNV-1a of the files the game is made from, whatever their line endings.
     fn sources_hash() -> u64 {

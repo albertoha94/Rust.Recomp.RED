@@ -27,6 +27,7 @@ mod aim;
 mod airplay;
 mod audio;
 mod icon;
+mod images;
 mod audioqueue;
 mod cg;
 mod esrgan;
@@ -577,12 +578,12 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(1);
     }
+    let images = images::list(&build).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        std::process::exit(1);
+    });
     // Hooks and RED_TRACE_FN marks go into the game's coverage table (needs the game loaded).
     trace_setup();
-    let list = build.join("recomp/images.json");
-    let images: Vec<serde_json::Value> =
-        serde_json::from_str(&std::fs::read_to_string(&list).unwrap_or_else(|e| panic!("{}: {e} (run `red-analyze recompile` first)", list.display())))
-            .unwrap();
 
     let base = reserve_memory(SIZE);
     assert!(!base.is_null(), "could not allocate 4 GiB of guest memory");
@@ -619,7 +620,7 @@ fn main() {
     h.ui.max_frames = frames;
     h.ui.screenshot = screenshot;
     h.ui.shots = shots;
-    h.objc.ipa = build.join(images[0]["path"].as_str().unwrap());
+    h.objc.ipa = images[0].path.clone();
     let ipa = h.objc.ipa.clone();
     mouse_speed::load(&home);
     if let Err(e) = h.fs.mount(&ipa, home.clone()) {
@@ -652,9 +653,11 @@ fn main() {
     // 1. Load every image.
     let mut loaded = Vec::new();
     for im in &images {
-        let path = build.join(im["path"].as_str().unwrap());
-        let b = im["base"].as_str().and_then(|b| u32::from_str_radix(b.trim_start_matches("0x"), 16).ok());
-        let bin = image::load(&path, b).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+        let path = &im.path;
+        let bin = image::load(path, im.base).unwrap_or_else(|e| {
+            eprintln!("{}: can't be used ({e})", path.display());
+            std::process::exit(1);
+        });
         for &(vm, _, fo, fsz) in bin.segments() {
             if fsz > 0 {
                 unsafe { std::ptr::copy_nonoverlapping(bin.data.as_ptr().add(fo as usize), h.at(vm), fsz as usize) };

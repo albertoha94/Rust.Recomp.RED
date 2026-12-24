@@ -1378,3 +1378,21 @@ Data in Spanish (262), and Language's last row in French (340), Spanish (291), I
 - **Fixed:** `tutorial::acted` sends the same event to the hints' manager (0xe71ec) once an action was done. Measured from the press: the door hint off after
   185 frames (3 s), the ladder's at once; on the old build both were still on at the end of the run.
 - **Checked** on Windows only. Not met in these runs: edge, item, talk and window hints (the same event and the same code).
+
+## 2026-12-24: the game stopped at the start once its folder was moved (issue #4)
+
+"closed with code 101 after 0 s" on Windows. `recomp/images.json` held the full path of `game.ipa` and of the two libraries, in every release up to 1.3.3.
+
+- **Cause** (`red-prepare` `relative_images`): it makes the paths relative by taking the build folder off the front, but compared `\\?\D:\...` (from
+  `canonicalize`) with `D:\...` (`out` has been through `plain`), which never matches on Windows. macOS and Linux have no such form.
+- **`images.rs` in red-run** finds the files, so a setup already made starts after a move without a new one. A setup's list (all files in one folder, as
+  `game.ipa` and `dylibs/<name>`): the build folder's own copies first, then the paths written down, so a copied install doesn't lean on the old folder. A
+  developer's list (the .ipa anywhere): the paths written down first.
+- **A missing or damaged file** ends the program with a message that names it and exit code 1, no longer a panic (101).
+- **New setups** write relative paths (`plain` on both sides; test `images_json_holds_no_absolute_path`). `BUILD` stays: the game made is the same, and no
+  player's setup runs again (a finished 1.3.3 setup: "Already built", no file changed).
+- **Checked** with the player's form (`dll`), hidden runs of a finished 1.3.3 setup: in place, moved to a folder with spaces and Cyrillic, Japanese and
+  Korean letters, copied with the old folder still there (also with the old one's .ipa made unusable: the new folder's is read), `game.ipa` / a library /
+  `images.json` missing, `game.ipa` damaged. A fresh setup, moved, plays.
+- **What still holds a full path after a move:** the Desktop and Start menu shortcuts (`icon.rs`) and `home/shortcut.txt`, which keeps them from being made
+  again: delete that file for new ones. `image.json` (three of them) and `prepare.log` too, but the game doesn't read those.
