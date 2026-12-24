@@ -1338,14 +1338,18 @@ generated C, before a player finds them. It only reads; it is no part of players
   a hook: with 1.2.1's recompiler nothing is reported for it.
 - **Proof:** with the recompiler before the Tyrant fix, and with 1.2.1's, it reports 0x7ffb4 (the Tyrant stop), 0x100000 and 0x1045fa. Today's: none.
 
-**Today's code (2026-12-24): two gaps a player can reach, both in Phone > Options > Quit game > Yes. Not fixed: the user decides.**
+**Today's code (2026-12-24): two gaps a player can reach, both in Phone > Options > Quit game > Yes.** Closed in the runner, `gaps.rs`; the
+translation itself still has them.
 
-- `halt 2 at 0x103d0c`: the end of Airplay's `eglTerminate` (0x103ce8), cut off because an ARM `bne` there has the bytes of a Thumb `push`. The
-  game's thread stops, and the program ends by itself about 0.5 s after Yes, with exit code 0: a player sees the game close, as asked.
-- 0x356d4, right behind it: the game's own `exit` after its main loop. Data after that call was read as code, so the piece wasn't translated.
-- **Nothing is lost.** Hidden runs, Quit game against closing the window: save, game settings, `settings.json`, an achievement earned in the same
-  run, the whole log, exit code 0 and the launcher's connection closed, the same in both; Continue works after both. The game writes its save before
-  the stop. What it would still do is free memory and run 133 small end-of-program functions; it writes no file.
-- **Smallest fix:** in the runner, `rc_miss` (main.rs): at 0x103d0c finish the function (`r0 = 1`, or the jump to 0x1314b0), at 0x356d4 call 0x360f2.
-  Players' setup wouldn't run again. Tried in a temporary build: no stop, the game reaches its `exit`, same files. The cause is in `red-analyze`
-  (Thumb `push` patterns inside ARM code; code after a call that doesn't return); fixing it there does make every setup run again.
+- `halt 2 at 0x103d0c`: the end of Airplay's `eglTerminate` (0x103ce8), cut off because an ARM `bne` there has the bytes of a Thumb `push`: `bne 0x1314b0;
+  moveq r0, #1; bx lr`, nothing on the stack. The game's thread stopped there, and the program ended by itself about 0.5 s after Yes, with exit code 0: a
+  player saw the game close, as asked.
+- 0x356d4, right behind it: the game's own `exit` after its main loop (`bl 0x360f2`). Data after that call was read as code, so the piece wasn't translated.
+- **Now** `rc_miss` hands both to `gaps.rs`, which does what they do. No stop: the game's thread goes on to its own `exit` and ends there (`longjmp from
+  0x220e64` in the log). What it now does on top is free memory and run 133 small end-of-program functions; it writes no file.
+- **Checked** in hidden runs, before and after: save, game settings, `settings.json`, an achievement earned in the same run, the launcher's connection and exit
+  code 0 the same; Continue works afterwards.
+- **red-reach still finds both**: it reads the translation. In `known.txt` they are `runner` ("players get there, and gaps.rs does it"); a test compares that
+  list with `gaps.rs`. Any other kind of line for something a player can reach stays wrong.
+- The cause is in `red-analyze` (Thumb `push` patterns inside ARM code; code after a call that doesn't return); mending it there makes every player's
+  setup run again. If that is done one day, both `known.txt` lines are reported as "no longer found" and `gaps.rs` can go.

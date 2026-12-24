@@ -9,9 +9,12 @@
 #         2026-12-24: title, a chapter's end door, the phone, high scores, a
 #         whole shutdown. Other play may still reach it.
 #   read  judged only by reading the code: always shown, as "not proven"
+#   runner players do get there, and red-run's gaps.rs does what the missing
+#         piece does (a test compares the two lists). They are still found:
+#         red-reach reads the translation, which hasn't changed
 #
-# Addresses and reasons only: no code, no texts of the game. A finding that a
-# player can reach never belongs here: it is fixed in red-analyze.
+# Addresses and reasons only: no code, no texts of the game. Any other finding
+# that a player can reach never belongs here: it is fixed in red-analyze.
 # An entry can hide behind an earlier stop. When a stop is fixed, look at the
 # ones after it again.
 
@@ -40,8 +43,13 @@
 0x5e6b4 sure run software renderer
 0x66120 sure run software renderer
 
-# The shutdown went through to the game's own exit in a trial that covered
-# 0x103d0c and 0x356d4; calling one of these would have stopped it.
+# Phone > Options > Quit game > Yes. Hidden runs of 2026-12-24: without
+# gaps.rs the game stops at the first; with it, it goes through both to its
+# own exit.
+0x103d0c sure runner the last three instructions of eglTerminate
+0x356d4 sure runner the program's start code calling the game's exit
+
+# That whole shutdown ran; calling one of these would have stopped it.
 0x8964c likely run deletes a base class that is never deleted as itself
 0xba92c likely run the bucket's destructor without delete; the other is used
 0xff7b0 likely run the interface manager's destructor by its second base

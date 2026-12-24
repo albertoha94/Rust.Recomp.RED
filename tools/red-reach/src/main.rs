@@ -133,6 +133,8 @@ enum Evidence {
     Run,
     /// Judged only by reading the code: shown each time, as not proven.
     Read,
+    /// Players do get there; red-run's gaps.rs does what the piece does.
+    Runner,
 }
 
 struct Known {
@@ -149,7 +151,7 @@ fn parse_known(text: &str) -> Result<BTreeMap<u32, Known>, String> {
         if l.is_empty() || l.starts_with('#') {
             continue;
         }
-        let bad = || format!("known.txt line {}: want `0xADDRESS doubtful|likely|sure dead|run|read reason`", n + 1);
+        let bad = || format!("known.txt line {}: want `0xADDRESS doubtful|likely|sure dead|run|read|runner reason`", n + 1);
         let mut w = l.splitn(4, char::is_whitespace);
         let a = w.next().and_then(parse_hex).ok_or_else(bad)?;
         let grade = match w.next() {
@@ -162,6 +164,7 @@ fn parse_known(text: &str) -> Result<BTreeMap<u32, Known>, String> {
             Some("dead") => Evidence::Dead,
             Some("run") => Evidence::Run,
             Some("read") => Evidence::Read,
+            Some("runner") => Evidence::Runner,
             _ => return Err(bad()),
         };
         let reason = w.next().map(str::trim).filter(|r| !r.is_empty()).ok_or_else(bad)?.to_string();
@@ -212,7 +215,7 @@ fn run() -> Result<bool, String> {
         sym.map_or(format!("{a:#x}"), |s| format!("{a:#x} {}", s.name))
     };
     let (mut new, mut noise) = (0, 0);
-    let mut listed = [0; 3];
+    let mut listed = [0; 4];
     let mut unproven = Vec::new();
     for f in &r.findings {
         let g = f.grade();
@@ -259,8 +262,8 @@ fn run() -> Result<bool, String> {
     if !unproven.is_empty() {
         println!("not proven (known.txt, judged only by reading the code):\n{}\n", unproven.join("\n"));
     }
-    let [dead, run, read] = listed;
-    println!("{new} new; known.txt: {dead} proven dead, {run} seen not to run, {read} not proven; {noise} words that only look like addresses");
+    let [dead, run, read, runner] = listed;
+    println!("{new} new; known.txt: {dead} proven dead, {run} seen not to run, {read} not proven, {runner} done by the runner; {noise} words that only look like addresses");
     Ok(new == 0)
 }
 
@@ -292,6 +295,18 @@ mod tests {
     #[test]
     fn the_list_in_the_repo_is_valid() {
         assert!(!parse_known(include_str!("../known.txt")).unwrap().is_empty());
+    }
+
+    /// The pieces red-run's gaps.rs does itself, and only those, say so.
+    #[test]
+    fn the_runner_does_what_the_list_says_it_does() {
+        let gaps = include_str!("../../red-run/src/gaps.rs");
+        let gaps = &gaps[gaps.find("fn piece").unwrap()..gaps.find("pub unsafe fn run").unwrap()];
+        let done: std::collections::BTreeSet<u32> = gaps.lines().filter_map(|l| l.trim().split_once(" =>")).filter_map(|(at, _)| parse_hex(at.split(' ').next()?)).collect();
+        let k = parse_known(include_str!("../known.txt")).unwrap();
+        let listed: std::collections::BTreeSet<u32> = k.iter().filter(|e| e.1.evidence == Evidence::Runner).map(|e| *e.0).collect();
+        assert_eq!(listed, done);
+        assert_eq!(done.len(), 2);
     }
 
     #[test]

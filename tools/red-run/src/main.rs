@@ -35,6 +35,7 @@ mod fs;
 mod game;
 mod gamefont;
 mod gamestate;
+mod gaps;
 mod gfx;
 mod gles;
 mod hud;
@@ -324,6 +325,9 @@ pub(crate) unsafe extern "C" fn rc_miss(c: *mut Cpu, target: u32) {
     }
     if let Some(&i) = h.addr_host.get(&t) {
         h.call_host(&mut *c, i);
+        return;
+    }
+    if gaps::run(c, t) {
         return;
     }
     if t == 0 {
