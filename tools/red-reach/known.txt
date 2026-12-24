@@ -1,0 +1,53 @@
+# Findings of red-reach that were looked at and don't matter on this port:
+# 0xADDRESS grade evidence reason
+#
+# grade: found with a stronger one than here, an address counts as new again.
+# evidence:
+#   dead  proven: no code that can run goes there, or nothing in the port can
+#         start what does
+#   run   never reached (it would have stopped the game) in the hidden runs of
+#         2026-12-24: title, a chapter's end door, the phone, high scores, a
+#         whole shutdown. Other play may still reach it.
+#   read  judged only by reading the code: always shown, as "not proven"
+#
+# Addresses and reasons only: no code, no texts of the game. A finding that a
+# player can reach never belongs here: it is fixed in red-analyze.
+# An entry can hide behind an earlier stop. When a stop is fixed, look at the
+# ones after it again.
+
+0x237484 sure dead the switch has five cases; this is the word after its table
+0x11170 doubtful dead a size given to malloc that looks like an address
+0x131814 doubtful dead a switch's byte table that looks like an address
+0x7068f4 doubtful dead libgcc: a table of numbers that looks like code
+0x4b534 doubtful dead the constant before the function, read as ARM code
+0x4b568 doubtful dead the next function's start, read as ARM code
+0x4d9d6 doubtful dead ARM code read as Thumb
+0x4e486 doubtful dead a text read as code
+0x4e68e doubtful dead a text read as code
+0x4e6e2 doubtful dead a text read as code
+0x4fcf8 doubtful dead a text read as code
+0x5e1f0 doubtful dead the constant before the function, read as Thumb code
+0x5f830 doubtful dead the constants before the function, read as Thumb code
+0x60374 doubtful dead the constant before the function, read as Thumb code
+0x14134 sure dead only from the game's signal handler, which the runner never calls
+0x8c49c likely dead unpacks a kind of archive block that main.dz has none of
+
+# Airplay's software renderer. The runner always names the same GPU, so the
+# game takes the hardware one (0x570a4).
+0x4b538 sure run software textures
+0x4b556 sure run software textures
+0x4de9c sure run software renderer
+0x5e6b4 sure run software renderer
+0x66120 sure run software renderer
+
+# The shutdown went through to the game's own exit in a trial that covered
+# 0x103d0c and 0x356d4; calling one of these would have stopped it.
+0x8964c likely run deletes a base class that is never deleted as itself
+0xba92c likely run the bucket's destructor without delete; the other is used
+0xff7b0 likely run the interface manager's destructor by its second base
+0xff7ba likely run the same, with delete
+0x80df8 likely run scales a skin when resources are built, not when they load
+
+0x37c64 sure read after the C++ runtime gave up (typeid of nothing): ends anyway
+0x8448a8 likely read an exception nobody caught, as with no memory: ends anyway
+0xa1aa4 likely read online score requests; not opened by the high score pages

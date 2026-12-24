@@ -1217,8 +1217,8 @@ The user, 2026-12-21: "I was fighting a boss and equipped the shotgun, i think i
 - **Fix** (`red-analyze` main.rs, `in_bl`): the second half of a `bl` / `blx` is never a function's start. Three false starts go (0x7ffbc, 0x100004,
   0x104604), three functions translate (0x7ffb4, 0x100000, 0x1045fa); the C of the other 19,876 is the same.
 - **`red-prepare` BUILD** is 1.2.3 now, or players would keep the old game: their setup runs once more after the update.
-- **`recomp/failed.json`** lists what could not be translated: look there first for a `halt 2` at an address of the game. The 74 left have no caller,
-  or only one that nothing known calls (data read as code), but for the C library's `_sighandler`.
+- **`recomp/failed.json`** lists what could not be translated: look there first for a `halt 2` at an address of the game. (It has only
+  what was found and failed; a function never found isn't in it. `red-reach` below looks for both.)
 - **Checked.** Before: the first Tyrant stopped the game on Windows (1.2.2: 2 of 2 fights from 1.75 - 1.9 m), the Mac (2 of 2) and the Deck (1 of 1).
   With the fix, no stop, in brackets the hits that ran the repaired code: Windows 103 shotgun hits (42) on the three Tyrants and zombies, Mac 24 (16)
   and Deck 31 (13) on the first Tyrant. A zombie is thrown to the ground and gets up; the Tyrant doesn't flinch, after other hits neither. An
@@ -1312,3 +1312,40 @@ from the start of the story. A player had looked for all treasures three times; 
   page. Before / after: 0 pixels differ outside the text. (Moved with a held key the map can stand 1 point elsewhere, on 1.2.3 too: `travel` goes by
   the clock.) No loss of speed seen. The Mac and the Deck pass the same checks. **Not checked:** 17 treasures taken in one
   playthrough with the counter up, real controllers, Gaming Mode.
+
+## 2026-12-24: `red-reach`, a check for functions the translation is missing
+
+The shotgun stop above was a function that translated code still called and that wasn't there. `tools/red-reach` looks for such gaps in the
+generated C, before a player finds them. It only reads; it is no part of players' setup, and the setup's BUILD stamp doesn't depend on it.
+
+    cargo run --release -p red-reach -- build        (or any folder with recomp/ in it, a red-prepare output too)
+
+- **Release check:** run it after every recompile and before each release, on a **fresh** output. An old `build/lib` gives false findings in
+  libgcc (18 on 2026-12-24): run `functions` on the libraries again, then `recompile`.
+- **Exit code:** 0 nothing new, 1 new findings, 2 it couldn't check.
+- **What it follows:** calls, tail jumps, code that runs past its function's end, switch tables, addresses the code loads, and code pointers in
+  data. Each finding has its callers, a way to it from the game's start if there is one, and a grade: `sure` (code that runs from the start goes
+  there), `likely` (a vtable or a loaded address), `doubtful` (only from code nothing calls, or a word that may be a number). `--all` also lists the
+  words that only look like addresses.
+- **`tools/red-reach/known.txt`:** findings that were looked at and don't matter, with the reason and what it rests on: `dead` (proven), `run` (never
+  reached in runs), `read` (judged only by reading the code). The `read` ones are printed every time as "not proven", though they don't change the
+  exit code. One that a player can reach never goes in. A finding with a stronger grade than its line has counts as new again; lines nothing matches
+  any more are reported. **An entry can hide behind an earlier stop** (0x356d4 below did): after fixing a stop, look at those after it again.
+- **`--ran=FILE`** (a run's `--coverage` file) checks the check: functions that ran though it saw no way to them. In the chapter 2 door run 6,326
+  ran, all of them on its map.
+- **What it can't see:** jumps worked out while running, pointers read from files or level scripts, instructions translated wrongly, what a missing
+  function itself would call, system functions the runner lacks, and bugs of the port's own hooks. The stop at the doors of chapters 2 and 5 was such
+  a hook: with 1.2.1's recompiler nothing is reported for it.
+- **Proof:** with the recompiler before the Tyrant fix, and with 1.2.1's, it reports 0x7ffb4 (the Tyrant stop), 0x100000 and 0x1045fa. Today's: none.
+
+**Today's code (2026-12-24): two gaps a player can reach, both in Phone > Options > Quit game > Yes. Not fixed: the user decides.**
+
+- `halt 2 at 0x103d0c`: the end of Airplay's `eglTerminate` (0x103ce8), cut off because an ARM `bne` there has the bytes of a Thumb `push`. The
+  game's thread stops, and the program ends by itself about 0.5 s after Yes, with exit code 0: a player sees the game close, as asked.
+- 0x356d4, right behind it: the game's own `exit` after its main loop. Data after that call was read as code, so the piece wasn't translated.
+- **Nothing is lost.** Hidden runs, Quit game against closing the window: save, game settings, `settings.json`, an achievement earned in the same
+  run, the whole log, exit code 0 and the launcher's connection closed, the same in both; Continue works after both. The game writes its save before
+  the stop. What it would still do is free memory and run 133 small end-of-program functions; it writes no file.
+- **Smallest fix:** in the runner, `rc_miss` (main.rs): at 0x103d0c finish the function (`r0 = 1`, or the jump to 0x1314b0), at 0x356d4 call 0x360f2.
+  Players' setup wouldn't run again. Tried in a temporary build: no stop, the game reaches its `exit`, same files. The cause is in `red-analyze`
+  (Thumb `push` patterns inside ARM code; code after a call that doesn't return); fixing it there does make every setup run again.
