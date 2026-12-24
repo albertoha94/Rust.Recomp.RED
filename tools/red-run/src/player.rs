@@ -269,6 +269,9 @@ fn interact(h: &Host, c: &mut Cpu, p: u32) {
     h.wr32(ev + 4, 0x8000);
     c.r[13] = ev;
     let done = crate::guest_call(c, DO_ACTION, &[p, ev]) != 0;
+    if done {
+        crate::tutorial::acted(h, c, ev);
+    }
     c.r[13] = sp;
     if object == 0 {
         h.wr32(p + IN_REACH, was);

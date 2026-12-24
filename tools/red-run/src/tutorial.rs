@@ -21,13 +21,19 @@
 //! the aim's angles themselves (aim.rs), so that hint stayed until W A S D
 //! was used. `aimed` ends it as the game does.
 //!
+//! **The hints about doors, ladders, edges, items, windows and talking** end
+//! on the action button's event (0x8000, button 0: 0xda99a), which a touch on
+//! the icon sends to everyone. E / A does the action in the player only
+//! (player.rs), so those hints never ended: they went with the offer and came
+//! back at the next door or ladder. `acted` passes that event on to them.
+//!
 //! A text's memory is never changed or given back once the game has seen it
 //! (it may keep the pointer): one block a text, language and device, made
 //! when first needed.
 
 use crate::actions::{device, Device, Scheme};
 use crate::sound::UPDATE;
-use crate::Host;
+use crate::{Cpu, Host};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -173,6 +179,18 @@ pub fn aimed(h: &Host, units: u32) {
     if TURNED.fetch_add(units, Relaxed) + units >= AIMED && end != 0 {
         TURNED.store(0, Relaxed);
         h.wr8(end + 8, 1);
+    }
+}
+
+/// Gives event `ev` to receiver r1 (r2 goes to ev +0xc): its virtual +0x20.
+const SEND: u32 = 0xe71ec;
+
+/// E / A did the action of event `ev` (player.rs): the hints are told, as by
+/// a touch on the icon. The one on screen ends, the door's 3 s later.
+pub fn acted(h: &Host, c: &mut Cpu, ev: u32) {
+    let t = h.rd32(TUTORIAL);
+    if t != 0 {
+        crate::guest_call(c, SEND, &[ev, t, 0]);
     }
 }
 

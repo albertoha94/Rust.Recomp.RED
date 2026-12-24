@@ -1278,7 +1278,8 @@ turn and the line under the first timed circles spoke of touching the screen. No
 - **No voice** says the old words: the radio pages start only `phonebuzz` and `ui_select`, the scene only effects.
 - **The Mac and the Deck**, all three changes of this day, hidden runs: Take 8 of 8 directions and 24 of 24 arrivals; the language kept after every way
   out, a volume after closing with Settings open; old saves continue at the same place; the hints in English and German whole, those met in play come
-  and go. In one of two Mac runs the door hint still stood 400 frames after E (about 200 in the other, 180 on Windows): not explained.
+  and go. In one of two Mac runs the door hint still stood 400 frames after E (about 200 in the other, 180 on Windows): see 2026-12-24,
+  last section.
 - **Not checked:** talk and both window hints met in play, real controllers, Gaming Mode, wording by native speakers.
 
 ## 2026-12-23: the treasure counter on the Map (`treasures.rs`)
@@ -1363,3 +1364,17 @@ Data in Spanish (262), and Language's last row in French (340), Spanish (291), I
 
 - `screens.rs` `WIDER` gives those seven a wider box, 6 to 10 points each side; the text stays the game's. The other rows and languages keep theirs (test).
 - The words are the game's own, so the list is fixed; the language is the one of the texts loaded (`tutorial::language`).
+
+**The door hint that stayed** (2026-12-22, one Mac run) comes from the port, on every system, since E / A does the action itself (2026-12-14).
+
+- **A hint:** +0xc what shows it, +0x10 what ends it, +0x14 on, +0x15 shown (worked out on every step), +0x18 the time left in ms, +0x1c its record (+0x24: how
+  long it stays after its end, 3000 for the door, 0 for ladder, edge, item, talk and windows; +0x28: the longest it stands). The step is 0x9f428.
+- The hints for doors, ladders, edges, items, windows and talking show while that action is offered (0xda929) and end on event 0x8000, button 0
+  (0xda99a). A touch on the icon sends that event to all; `player.rs` calls the player's action alone, so they were never told. They only hid when
+  the offer went, stayed switched on, and were free to stand again wherever that action was offered.
+- **Reproduced on Windows:** with W held, E at a door doesn't open it. The offer stands, and so did the hint, 900 frames and more. That is the game's
+  own rule: a touch on its icon with W held doesn't open the door either, but the hint's 3 s start. The Mac run's script wasn't kept, so that its E came
+  with W still held is likely, not proven.
+- **Fixed:** `tutorial::acted` sends the same event to the hints' manager (0xe71ec) once an action was done. Measured from the press: the door hint off after
+  185 frames (3 s), the ladder's at once; on the old build both were still on at the end of the run.
+- **Checked** on Windows only. Not met in these runs: edge, item, talk and window hints (the same event and the same code).
