@@ -444,6 +444,27 @@ pub static LANGUAGE: Screen = Screen {
     adjust: false,
 };
 
+/// The labels too long for their screen's box, by the language on screen
+/// (tutorial.rs LANGUAGES: English, French, Italian, German, Spanish; 0: it
+/// fits), and the width of the box around them: the letters as measured at
+/// 1280x800 and 6 to 10 points each side. Every other label keeps the
+/// screen's own box; the game's text is never touched.
+const WIDER: [(&str, &str, [f32; 5]); 4] = [
+    ("title", "NEW GAME", [0.0, 246.0, 0.0, 0.0, 0.0]),
+    ("options", "Delete High Scores", [0.0, 0.0, 298.0, 0.0, 0.0]),
+    ("options", "Delete Save Data", [0.0, 0.0, 0.0, 0.0, 278.0]),
+    ("language", "Restore to Default", [0.0, 356.0, 244.0, 236.0, 308.0]),
+];
+
+/// The screen's buttons with those boxes; None: its own fit.
+pub fn fitted(s: &Screen, language: usize) -> Option<Vec<Btn>> {
+    let width = |b: &Btn| WIDER.iter().find(|w| w.0 == s.name && w.1 == b.name).map(|w| w.2[language]).filter(|&w| w > 0.0);
+    s.buttons.iter().any(|b| width(b).is_some()).then(|| {
+        let wider = |b: &Btn| width(b).map_or(*b, |w| Btn { rect: [b.centre().0 - w / 2.0, b.rect[1], w, b.rect[3]], ..*b });
+        s.buttons.iter().map(wider).collect()
+    })
+}
+
 // The Load Game, Mercenary and High Scores menus: their rows come from the
 // game (menus.rs), so no places here.
 
@@ -504,3 +525,43 @@ pub static MESSAGE: Screen = Screen { name: "message", kind: Kind::Round, button
 pub static CREDITS: Screen = Screen { name: "credits", kind: Kind::Credits, buttons: &[], back: Some(b("skip", 24.0, 295.0, 40.0, 40.0)), next: None, pages: None, adjust: false };
 pub static UNLOCKED: Screen = Screen { name: "unlocked", kind: Kind::Unlocked, buttons: &[], back: None, next: Some(b("continue", 24.0, 295.0, 40.0, 40.0)), pages: None, adjust: false };
 pub static CARRIED: Screen = Screen { name: "carried over", kind: Kind::Unlocked, buttons: &[], back: None, next: Some(b("continue", 24.0, 295.0, 40.0, 40.0)), pages: None, adjust: false };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HAVE: [&Screen; 3] = [&TITLE, &OPTIONS, &LANGUAGE];
+
+    #[test]
+    fn only_the_long_labels_get_a_wider_box() {
+        let mut found = 0;
+        for s in HAVE {
+            for language in 0..5 {
+                let Some(v) = fitted(s, language) else { continue };
+                assert_eq!(v.len(), s.buttons.len());
+                for (new, old) in v.iter().zip(s.buttons) {
+                    assert_eq!((new.name, new.when, new.press_at()), (old.name, old.when, old.press_at()));
+                    if new.rect != old.rect {
+                        found += 1;
+                        assert_eq!((new.rect[1], new.rect[3]), (old.rect[1], old.rect[3]));
+                        // Clear of the keys at the left (to x 46) and in the picture.
+                        assert!(new.rect[2] > old.rect[2] && new.rect[0] > 50.0 && new.rect[0] + new.rect[2] < 430.0);
+                    }
+                }
+            }
+        }
+        // Each width in the table belongs to a button there is.
+        assert_eq!(found, WIDER.iter().flat_map(|w| w.2).filter(|&w| w > 0.0).count());
+    }
+
+    #[test]
+    fn the_other_screens_and_languages_are_as_they_were() {
+        assert!(HAVE.iter().all(|s| fitted(s, 0).is_none()), "English");
+        for language in 0..5 {
+            for s in [&DIFFICULTY, &EXTRAS, &CONFIRM, &SETTINGS, &PHONE_OPTIONS] {
+                assert!(fitted(s, language).is_none());
+            }
+        }
+        assert!([2, 3, 4].iter().all(|&l| fitted(&TITLE, l).is_none()));
+    }
+}

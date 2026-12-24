@@ -1745,6 +1745,8 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     let own = scr.and_then(crate::menus::buttons);
     let own_rows = own.is_some();
     let live = own.or_else(|| scr.and_then(|x| Some(live_rows(x, crate::phone::rows(x)?))));
+    // A label wider than its box, in the language on screen (screens.rs).
+    let live = live.or_else(|| crate::screens::fitted(scr?, crate::tutorial::language(h)?));
     let saves = scr.filter(|x| crate::menus::is_saves(x));
     let list: &[Btn] = live.as_deref().unwrap_or(scr.map_or(&[], |x| x.buttons));
     let is = |t: &Screen| scr.is_some_and(|x| std::ptr::eq(x, t));

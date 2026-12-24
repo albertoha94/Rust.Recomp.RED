@@ -1353,3 +1353,13 @@ translation itself still has them.
   list with `gaps.rs`. Any other kind of line for something a player can reach stays wrong.
 - The cause is in `red-analyze` (Thumb `push` patterns inside ARM code; code after a call that doesn't return); mending it there makes every player's
   setup run again. If that is done one day, both `known.txt` lines are reported as "no longer found" and `gaps.rs` can go.
+
+## 2026-12-24: long menu labels, and hints that never ended
+
+**Labels wider than the selection box.** The box is the port's (the original has none): 220 points wide on the title's menus. The French label of New Game is
+about 229, at every window size and on every system. All rows of the title, Options, Language, the questions, difficulty, Load Game, Extras, the stages and High
+Scores in the five languages were looked at; these are too long as well, some by far: Options' Delete High Scores in Italian (283) and Delete Save
+Data in Spanish (262), and Language's last row in French (340), Spanish (291), Italian (228) and German (221).
+
+- `screens.rs` `WIDER` gives those seven a wider box, 6 to 10 points each side; the text stays the game's. The other rows and languages keep theirs (test).
+- The words are the game's own, so the list is fixed; the language is the one of the texts loaded (`tutorial::language`).
