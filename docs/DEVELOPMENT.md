@@ -1419,3 +1419,16 @@ Data in Spanish (262), and Language's last row in French (340), Spanish (291), I
 - **After it** Leon has the weapon down, as before: F takes the knife out, slashes, puts it away, and aiming works. An aim held through the grab doesn't
   raise the gun again until it is let go and pressed again (that code is as it was).
 - **Kick** (read in the code, not met in a run): offered only while a door opens, and with the weapon up the game doesn't offer the door at all.
+
+## 2026-12-25: Select did nothing on some menus that aren't in English (1.3.4 only)
+
+- **Seen** while testing the change below: in Italian, Enter / E / A on Options > Language did nothing. A mouse click worked.
+- **Cause:** the wider boxes of 2026-12-24 (b5f5cd9). `menu` in `input.rs` keeps the rows the game has now in `live`, and a press on such a list goes to the
+  phone's code (`phone::choose`). `screens::fitted` filled the same value, so on a screen with one wider label **every** row's press went to the phone.
+- **Where:** French: the title and Language. Italian and Spanish: Options and Language. German: Language. Keyboard and controller; never in English.
+- **Fix:** `game_rows`, taken before `fitted`, decides where a press goes.
+- **Checked** on Windows in hidden runs, with Enter and with A: every row of the title and Options in the four languages (not Continue and Delete Save Data,
+  grey without a save), each language chosen on the Language page and Restore to Default from each. The old build, with Enter: nothing on the French title,
+  the Italian and Spanish Options (the port's own Recomp settings row worked) and the German Language page; the title and Options fine elsewhere.
+- **Why it got out:** that change was checked by pictures of every row, with the screens opened by clicks. A change to a menu's list needs Select pressed on
+  its rows as well.

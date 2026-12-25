@@ -1755,6 +1755,8 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     let own = scr.and_then(crate::menus::buttons);
     let own_rows = own.is_some();
     let live = own.or_else(|| scr.and_then(|x| Some(live_rows(x, crate::phone::rows(x)?))));
+    // Rows the game has now are chosen in the game itself; all others get a tap.
+    let game_rows = live.is_some();
     // A label wider than its box, in the language on screen (screens.rs).
     let live = live.or_else(|| crate::screens::fitted(scr?, crate::tutorial::language(h)?));
     let saves = scr.filter(|x| crate::menus::is_saves(x));
@@ -2069,7 +2071,7 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         let target = cur.filter(|_| !keys).or(scr.and_then(|x| x.next)).filter(|_| kind != Some(Kind::Story) || story_arrow);
         if let Some(b) = target {
             log_input(|| format!("menu: press {}, frame {frame}", b.name));
-            match list.iter().position(|x| live.is_some() && x.name == b.name) {
+            match list.iter().position(|x| game_rows && x.name == b.name) {
                 Some(_) if own_rows => {
                     if let Some(x) = scr {
                         crate::menus::choose(x, b.name);
