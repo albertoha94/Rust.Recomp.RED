@@ -1832,6 +1832,9 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
             Some(crate::achievements_ui::NAME)
         } else if from_recomp {
             Some(crate::settings_ui::NAME)
+        } else if let Some(row) = crate::tutorial::language(h).filter(|_| is(&crate::screens::LANGUAGE)).and_then(crate::screens::language_row) {
+            // Language: the one the game is in.
+            Some(row)
         } else {
             let start = crate::menus::start().filter(|_| own_rows).and_then(|n| list.iter().find(|b| b.name == n));
             start.or(list.iter().find(|b| crate::screens::enabled(b))).or(list.first()).map(|b| b.name)

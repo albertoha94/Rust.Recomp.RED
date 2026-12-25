@@ -444,6 +444,12 @@ pub static LANGUAGE: Screen = Screen {
     adjust: false,
 };
 
+/// The row of the language on screen (its place in tutorial.rs LANGUAGES: the
+/// rows have the same order), where the box starts on the Language page.
+pub fn language_row(language: usize) -> Option<&'static str> {
+    LANGUAGE.buttons[..5].get(language).map(|b| b.name)
+}
+
 /// The labels too long for their screen's box, by the language on screen
 /// (tutorial.rs LANGUAGES: English, French, Italian, German, Spanish; 0: it
 /// fits), and the width of the box around them: the letters as measured at
@@ -552,6 +558,13 @@ mod tests {
         }
         // Each width in the table belongs to a button there is.
         assert_eq!(found, WIDER.iter().flat_map(|w| w.2).filter(|&w| w > 0.0).count());
+    }
+
+    #[test]
+    fn the_language_page_starts_on_the_language_on_screen() {
+        let rows: Vec<_> = (0..5).filter_map(language_row).collect();
+        assert_eq!(rows, ["English", "Francais", "Italiano", "Deutsch", "Espanol"]);
+        assert_eq!(language_row(5), None);
     }
 
     #[test]

@@ -197,7 +197,7 @@ gives the printed letter (a Switch's A is A), so no face-letter swap.
 
 Greyed title entries from game code (the title's object is a tree of UI elements, `this` of 0xaee70 =
 0x404bcdb8 on a fresh home; the saves' bytes don't show a plain "empty" mark); Settings sliders by Left /
-Right (done 2026-12-15, below); Language starting on the current language; the quit dialog's sounds; item scrolling past two rows
+Right (done 2026-12-15, below); Language starting on the current language (done 2026-12-25, last section); the quit dialog's sounds; item scrolling past two rows
 untested (STATUS.md, issues 9 to 11).
 
 ## 2026-12-13: Interact (the game's action icon), greyed menu entries
@@ -1432,3 +1432,8 @@ Data in Spanish (262), and Language's last row in French (340), Spanish (291), I
   the Italian and Spanish Options (the port's own Recomp settings row worked) and the German Language page; the title and Options fine elsewhere.
 - **Why it got out:** that change was checked by pictures of every row, with the screens opened by clicks. A change to a menu's list needs Select pressed on
   its rows as well.
+
+## 2026-12-25: the Language page starts on the current language
+
+- The box started on English whatever the language was. Now on the row of the texts loaded (`tutorial::language`, `screens::language_row`: the rows have the
+  same order), the one the game draws in red.

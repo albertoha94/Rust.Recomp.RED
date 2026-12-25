@@ -32,7 +32,9 @@ Day-by-day details: `DEVELOPMENT.md`.
 - **2026-12-21:** a Recomp settings page in Options, at the title and in the phone (full screen, graphics, sharpness, laser
   color, overall volume), kept in `settings.json`; Esc opens the phone; levels load about twice as fast. Tried by the user on Windows; checked in hidden runs on the Mac and the Deck.
 
-Not checked yet: the story played from start to end by hand, real PS5 / Switch controllers, the Steam Deck's controls by hand
+A player has finished the story three times (their report, 2026-12-23, with a log from 1.2.3).
+
+Not checked yet: real PS5 / Switch controllers, the Steam Deck's controls by hand
 and in Gaming Mode, a real controller on a Mac (wired Xbox ones are
 supported since 2026-12-19, SDL3 and libusb as in RE4, but only checked without one), Linux systems other than SteamOS.
 
@@ -230,8 +232,8 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
 1. **The intro movie plays** since 2026-12-18 (`movie.rs`, `mpeg4.rs`; it is the game's only movie). Its sound
    matches FFmpeg's, but nobody has listened to it in the game yet. Scripted runs that start a new game pass
    `--no-movies`, or their frame numbers move.
-2. **The story by hand, start to end**: every chapter, scene and menu was loaded by script (2026-12-19), but nobody
-   has played it through. An area not seen yet can hit a function the analyzer missed: the run stops with
+2. **The story by hand, start to end**: every chapter, scene and menu was loaded by script (2026-12-19), and a player has
+   finished it three times (reported 2026-12-23, log from 1.2.3). An area not seen yet can still hit a function the analyzer missed: the run stops with
    `halt 2 at 0xADDR (lr ...)`. So far each such miss was a rule in `DEVELOPMENT.md` (mixed-mode factory
    functions, vtable pointers, setup instructions before a push): check the bytes there with a disassembler and
    extend the rule rather than adding the address.
@@ -258,8 +260,7 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
    Options' Delete Save Data = a used record in that list or in *(S+0x8) (count *(S+0xc)); Mercenary = byte
    S+0x319; High scores = *(S+0x2fc) or *(S+0x30c). The title box starts on NEW GAME with no save, on CONTINUE
    with one (the game's order). The Load Game screen's and High Scores' own rows are read from the rows themselves
-   (`menus.rs`, 2026-12-15). Still open: Language starting on the current
-   language.
+   (`menus.rs`, 2026-12-15). Language starts on the current language since 2026-12-25.
 10. **Mouse aim and the game's options**: done 2026-12-19 (`mouse_speed.rs`): the mouse follows Invert Y-Axis and has its own
     Mouse Speed row in Settings. The pitch's lower limit (+512) is assumed to mirror
     the measured upper one (-512).
