@@ -94,6 +94,8 @@ or isn't the unedited game.
   On the first start, `red-run` adds a Desktop and a Start menu shortcut, "Resident Evil Degeneration
   (Rust.Recomp.RED)", with the icon of your `.ipa` (the exe itself keeps a plain icon: the release holds
   nothing of the game). The window and the taskbar show that icon too.
+  You can move or rename the folder later. The shortcuts keep pointing to the old place: delete `shortcut.txt` in
+  `game\home` and start the game once to get new ones.
 - **macOS (Apple Silicon):** open `Rust.Recomp.RED-v<version>-macos-arm64.dmg`, drag **RE Degeneration** into
   Applications and open it. It asks for your `.ipa`, sets the game up and starts it; later starts go straight to the
   game. Setup needs Apple's Command Line Tools (`xcode-select --install` in Terminal). The app isn't signed by an Apple
