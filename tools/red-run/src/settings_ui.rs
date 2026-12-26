@@ -14,6 +14,7 @@
 //! too. gfx.rs fades from one picture to the other (`FADE`).
 
 use crate::gfx::{label_width, Ui};
+use crate::labels::{say, Word};
 use crate::palette::{rgba, ACCENT_HI, WHITE};
 use crate::settings::{self, From, Key, KEYS};
 use crate::{gamefont, Cpu, Host};
@@ -189,12 +190,12 @@ pub fn frame(frame: u64) -> Vec<Ui> {
             let mut ui = Vec::new();
             if in_phone() {
                 phone_band(&mut ui, PHONE_ENTRY[1]);
-                game(&mut ui, NAME, 52.5, PHONE_ENTRY[1] + PHONE_ENTRY[3] / 2.0, TEAL, 1.0);
+                game(&mut ui, say(NAME), 52.5, PHONE_ENTRY[1] + PHONE_ENTRY[3] / 2.0, TEAL, 1.0);
             } else {
                 let [_, y, _, h] = TITLE_ENTRY;
                 sides(&mut ui, y, h, 190.0, [0.0, 0.0, 0.0, 0.95]);
                 sides(&mut ui, y + h - 0.7, 0.9, 190.0, [1.0, 1.0, 1.0, 0.83]);
-                game(&mut ui, NAME, 240.0 - gamefont::width(NAME) / 2.0, y + h / 2.0, GAME_WHITE, 1.0);
+                centred(&mut ui, say(NAME), 240.0, y + h / 2.0, GAME_WHITE, 1.0);
             }
             ui
         }
@@ -323,6 +324,17 @@ impl Style {
         self.first + self.step * row as f32
     }
 
+    /// Room for a row's name, up to what is right of it.
+    fn name_room(&self, row: usize) -> f32 {
+        match row {
+            0 => self.switch - self.name - 10.0,
+            VOLUME => self.track - self.name - 10.0,
+            // (The laser's beam is between.)
+            _ if KEYS[row] == Key::Laser => self.arrows[0] - self.name - 52.0,
+            _ => self.arrows[0] - self.name - 6.0,
+        }
+    }
+
     /// The knob's middle at volume `v`.
     fn knob(&self, v: f32) -> f32 {
         self.track + 14.0 + 0.72 * v
@@ -377,6 +389,7 @@ pub fn volume_at(x: f32, phone: bool) -> i32 {
 }
 
 // -------------------------------------------------------------- the words
+// (In English here: `say` gives the language's as they are drawn.)
 
 fn name(row: usize) -> &'static str {
     match KEYS.get(row) {
@@ -392,13 +405,13 @@ fn name(row: usize) -> &'static str {
 /// A value as its row shows it.
 fn text(row: usize, v: i32, auto: i32) -> String {
     match KEYS[row] {
-        Key::FullScreen => if v != 0 { "On" } else { "Off" }.into(),
-        Key::Graphics => if v == 1 { "Original" } else { "Upscaled" }.into(),
+        Key::FullScreen => if v != 0 { Word::On } else { Word::Off }.text().into(),
+        Key::Graphics => say(if v == 1 { "Original" } else { "Upscaled" }).into(),
         Key::Sharpness if v == 0 => format!("Auto ({auto}x)"),
         Key::Sharpness => format!("{v}x"),
         Key::Laser => {
             let name = crate::laser::COLOURS[v as usize].0;
-            name[..1].to_uppercase() + &name[1..]
+            say(&(name[..1].to_uppercase() + &name[1..])).into()
         }
         Key::Volume => format!("{v} %"),
     }
@@ -407,13 +420,15 @@ fn text(row: usize, v: i32, auto: i32) -> String {
 /// The text under a row's name: where its value comes from.
 fn source(view: &View, row: usize) -> Option<String> {
     if row == 0 && view.gaming {
-        return Some("Always on in Gaming Mode".into());
+        return Some(say("Always on in Gaming Mode").into());
     }
     let (v, from) = view.given[row]?;
-    Some(match row {
-        0 => format!("Starts in {}: set {}", if v != 0 { "full screen" } else { "a window" }, from.text()),
-        _ => format!("Set {}", from.text()),
-    })
+    let what = match (row, v) {
+        (0, 0) => "Starts in a window: set",
+        (0, _) => "Starts in full screen: set",
+        _ => "Set",
+    };
+    Some(format!("{} {}", say(what), say(from.text())))
 }
 
 /// The line at the bottom, for the row with the box.
@@ -448,7 +463,7 @@ const NAME_OFF: f32 = 0.45;
 const VALUE_OFF: f32 = 0.55;
 
 fn game(ui: &mut Vec<Ui>, text: &str, x: f32, cy: f32, c: [f32; 3], a: f32) {
-    ui.push(Ui::Game((x, cy), text.into(), rgba(c, a)));
+    ui.push(gamefont::line((x, cy), text, 1.0, rgba(c, a)));
 }
 
 fn centred(ui: &mut Vec<Ui>, text: &str, cx: f32, cy: f32, c: [f32; 3], a: f32) {
@@ -486,8 +501,8 @@ fn switch(ui: &mut Vec<Ui>, s: &Style, cy: f32, on: bool, a: f32) {
     let lit = if on { x + 1.1 } else { x + half + 0.7 };
     let fill = if s.phone { rgba(TEAL, 0.28 * a) } else { rgba([1.0; 3], 0.16 * a) };
     ui.push(Ui::Rect([lit, y + 1.1, half - 1.8, h - 2.2], fill));
-    centred(ui, "On", x + half / 2.0, cy, s.ink, if on { a } else { SIDE_OFF * a });
-    centred(ui, "Off", x + half * 1.5, cy, s.ink, if on { SIDE_OFF * a } else { a });
+    centred(ui, Word::On.text(), x + half / 2.0, cy, s.ink, if on { a } else { SIDE_OFF * a });
+    centred(ui, Word::Off.text(), x + half * 1.5, cy, s.ink, if on { SIDE_OFF * a } else { a });
 }
 
 fn slider(ui: &mut Vec<Ui>, s: &Style, cy: f32, v: i32, a: f32) {
@@ -525,20 +540,22 @@ fn draw_row(ui: &mut Vec<Ui>, view: &View, row: usize, s: &Style) {
             ui.push(Ui::Across([240.0 + x, cy + 15.4, part, 1.1], bell(x), bell(x + part)));
         }
     }
+    let name = say(name(row));
     if row == RESET {
         let a = if on { 1.0 } else { RESET_OFF };
-        return if s.phone { centred(ui, name(row), 240.0, cy, s.ink, a) } else { game(ui, name(row), s.name, cy, s.ink, a) };
+        return if s.phone { centred(ui, name, 240.0, cy, s.ink, a) } else { game(ui, name, s.name, cy, s.ink, a) };
     }
     let sub = source(view, row);
     let name_y = if sub.is_some() { cy - UP } else { cy };
     let (name_a, a) = if on { (1.0, 1.0) } else { (NAME_OFF, VALUE_OFF) };
-    game(ui, name(row), s.name, name_y, s.ink, name_a);
+    let k = gamefont::fit(name, s.name_room(row));
+    ui.push(gamefont::line((s.name, name_y), name, k, rgba(s.ink, name_a)));
     if let Some(t) = sub {
         ui.push(Ui::Label((s.name + 1.0, cy + UNDER), t, 10.0, rgba(WHITE, if on { 1.0 } else { 0.7 })));
     }
     let v = view.values[row];
     if KEYS[row] == Key::Laser {
-        beam(ui, s.name + gamefont::width(name(row)) + 9.0, name_y + 1.0, crate::laser::COLOURS[v as usize].1, name_a);
+        beam(ui, s.name + gamefont::width(name) * k + 9.0, name_y + 1.0, crate::laser::COLOURS[v as usize].1, name_a);
     }
     match row {
         0 => return switch(ui, s, cy, v != 0, a),
@@ -548,8 +565,8 @@ fn draw_row(ui: &mut Vec<Ui>, view: &View, row: usize, s: &Style) {
     let y = if view.waits[row] { cy - UP } else { cy };
     centred(ui, &text(row, v, view.auto), s.value, y, s.ink, a);
     if view.waits[row] {
-        const T: &str = "after a restart";
-        ui.push(Ui::Label((s.value - label_width(T, 10.0) / 2.0, cy + UNDER), T.into(), 10.0, rgba(ACCENT_HI, 1.0)));
+        let t = say("after a restart");
+        ui.push(Ui::Label((s.value - label_width(t, 10.0) / 2.0, cy + UNDER), t.into(), 10.0, rgba(ACCENT_HI, 1.0)));
     }
     if on {
         let all = KEYS[row].values();
@@ -563,12 +580,12 @@ fn page(view: &View, sel: Option<usize>, pad: bool, s: &Style) -> Vec<Ui> {
     let mut ui = Vec::new();
     if !s.phone {
         sides(&mut ui, 64.6, 23.7, 190.0, [0.0, 0.0, 0.0, 0.95]);
-        centred(&mut ui, "RECOMP SETTINGS", 240.0, 76.4, YELLOW, 1.0);
+        centred(&mut ui, say("RECOMP SETTINGS"), 240.0, 76.4, YELLOW, 1.0);
     }
     for row in 0..=RESET {
         draw_row(&mut ui, view, row, s);
     }
-    ui.push(Ui::Label(s.line, line(view, sel, pad).into(), 12.0, rgba(WHITE, 1.0)));
+    ui.push(Ui::Label(s.line, say(line(view, sel, pad)).into(), 12.0, rgba(WHITE, 1.0)));
     ui
 }
 
@@ -632,33 +649,65 @@ mod tests {
         }
     }
 
-    /// Everything stays in its place: the values between the arrows, the
-    /// texts on their row or line.
+    /// Everything stays in its place in every language: the values between the
+    /// arrows, the texts on their row or line.
     #[test]
     fn the_words_fit() {
-        for s in [&TITLE, &PHONE] {
-            for (row, key) in KEYS.iter().enumerate().filter(|k| k.0 != VOLUME && k.0 != 0) {
-                for v in key.values() {
-                    let w = gamefont::width(&text(row, v, 8));
-                    assert!(w <= s.arrows[1] - s.arrows[0] - ARROW, "{} {w}", text(row, v, 8));
+        for l in 0..5 {
+            crate::labels::set_lang(l);
+            for s in [&TITLE, &PHONE] {
+                for (row, key) in KEYS.iter().enumerate().filter(|k| k.0 != VOLUME && k.0 != 0) {
+                    for v in key.values() {
+                        let w = gamefont::width(&text(row, v, 8));
+                        assert!(w <= s.arrows[1] - s.arrows[0] - ARROW, "{} {w}", text(row, v, 8));
+                    }
                 }
-            }
-            for row in 0..RESET {
-                let end = s.name + gamefont::width(name(row)) + if KEYS[row] == Key::Laser { 50.0 } else { 0.0 };
-                assert!(end < s.arrows[0], "{}", name(row));
-            }
-            assert!(s.percent - gamefont::width("100 %") > s.knob(100.0) + KNOB / 2.0 - 1.0);
-            let mut v = view();
-            for pad in [false, true] {
-                for sel in 0..=RESET {
-                    assert!(s.line.0 + label_width(line(&v, Some(sel), pad), 12.0) < 431.0);
+                for row in 0..RESET {
+                    let name = say(name(row));
+                    let (w, room) = (gamefont::width(name), s.name_room(row));
+                    let k = gamefont::fit(name, room);
+                    // Only the Spanish volume at the title is smaller.
+                    assert_eq!(k == 1.0, s.phone || name != "Volumen general", "{name}");
+                    assert!(w * k <= room, "{name}");
                 }
+                for w in [Word::On, Word::Off] {
+                    assert!(gamefont::width(w.text()) <= SWITCH.0 / 2.0 - 4.0, "{}", w.text());
+                }
+                assert!(gamefont::width(say(name(RESET))) <= 320.0);
+                assert!(s.percent - gamefont::width("100 %") > s.knob(100.0) + KNOB / 2.0 - 1.0);
+                let mut v = view();
+                for failed in [false, true] {
+                    v.failed = failed;
+                    for pad in [false, true] {
+                        for sel in 0..=RESET {
+                            let t = line(&v, Some(sel), pad);
+                            assert!(l == 0 || t != say(t), "{t}");
+                            assert!(s.line.0 + label_width(say(t), 12.0) <= 431.0, "{}", say(t));
+                        }
+                    }
+                }
+                assert!(line(&v, Some(1), false).starts_with("Couldn't save"));
+                // The small text under a name; under a value.
+                for from in [From::Launcher, From::OptionsTxt, From::Start] {
+                    for (row, value) in [(0, 0), (0, 1), (2, 3)] {
+                        v.given = Default::default();
+                        v.given[row] = Some((value, from));
+                        let t = source(&v, row).unwrap();
+                        let room = if row == 0 { s.switch - s.name - 4.0 } else { s.value - s.name - 60.0 };
+                        assert!(label_width(&t, 10.0) <= room, "{t}");
+                    }
+                }
+                assert!(label_width(say("after a restart"), 10.0) <= 100.0);
             }
-            v.failed = true;
-            assert!(line(&v, Some(1), false).starts_with("Couldn't save"));
+            assert!(gamefont::width(say("RECOMP SETTINGS")) <= 300.0 && gamefont::width(say(NAME)) <= 216.0);
         }
-        for t in ["RECOMP SETTINGS", NAME, name(RESET)] {
-            assert!(t.chars().all(|c| c == ' ' || gamefont::width(&c.to_string()) > 0.0));
+        // Every letter is in the menu font.
+        for l in 0..5 {
+            crate::labels::set_lang(l);
+            let rows = (0..=RESET).map(name).chain(["RECOMP SETTINGS", NAME, "Original", "Upscaled", "Red", "Blue", "Green", "Yellow", "Mouse Speed", "Achievements", "ACHIEVEMENTS"]);
+            for t in rows.map(say).chain([Word::On.text(), Word::Off.text()]) {
+                assert!(t.chars().all(|c| c == ' ' || gamefont::width(&c.to_string()) > 0.0), "{t}");
+            }
         }
     }
 

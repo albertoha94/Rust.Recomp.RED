@@ -10,6 +10,7 @@
 //! Both are drawn as the frame is presented, by what that step did.
 
 use crate::gfx::{label_width, Ui};
+use crate::labels::{self, say};
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 use crate::{achievements, Cpu, Host};
 use std::collections::VecDeque;
@@ -202,7 +203,7 @@ fn medal(ui: &mut Vec<Ui>, c: (f32, f32), r: f32, on: bool) {
 }
 
 fn game(ui: &mut Vec<Ui>, text: &str, x: f32, cy: f32, c: [f32; 3]) {
-    ui.push(Ui::Game((x, cy), text.into(), rgba(c, 1.0)));
+    ui.push(crate::gamefont::line((x, cy), text, 1.0, rgba(c, 1.0)));
 }
 
 fn right(ui: &mut Vec<Ui>, text: &str, x: f32, cy: f32, size: f32, c: [f32; 3]) {
@@ -211,7 +212,8 @@ fn right(ui: &mut Vec<Ui>, text: &str, x: f32, cy: f32, size: f32, c: [f32; 3]) 
 
 fn page(ui: &mut Vec<Ui>, got: u64, top: i32) {
     band(ui, 64.0, LIST_TOP - 64.0);
-    let title = "ACHIEVEMENTS";
+    let title = say("ACHIEVEMENTS");
+    let points_word = say("points");
     game(ui, title, 240.0 - crate::gamefont::width(title) / 2.0, 77.0, TITLE);
     right(ui, &format!("{} / {}", got.count_ones(), achievements::LIST.len()), 418.0, 78.0, 17.0, WHITE);
     line(ui, LIST_TOP);
@@ -225,10 +227,12 @@ fn page(ui: &mut Vec<Ui>, got: u64, top: i32) {
         band(ui, y, ROW);
         medal(ui, (76.0, cy), 11.5, on);
         game(ui, name, 98.0, cy - 7.5, big);
-        ui.push(Ui::Label((98.0, cy + 11.0), achievements::TEXTS[n].into(), 13.5, rgba(small, 1.0)));
+        let what = labels::achievement(n);
+        let size = labels::line_size(13.5, what, 408.0 - label_width(points_word, 12.0) - 98.0);
+        ui.push(Ui::Label((98.0, cy + 11.0), what.into(), size, rgba(small, 1.0)));
         let p = points.to_string();
         game(ui, &p, 416.0 - crate::gamefont::width(&p), cy - 7.5, big);
-        right(ui, "points", 416.0, cy + 11.0, 12.0, small);
+        right(ui, points_word, 416.0, cy + 11.0, 12.0, small);
         line(ui, y + ROW);
     }
     let edge = [1.0, 1.0, 1.0, 0.55];
@@ -255,7 +259,8 @@ pub fn frame(frame: u64) -> Vec<Ui> {
         page(&mut ui, achievements::got(), top());
     } else {
         band(&mut ui, ROW_Y - 20.0, ROW);
-        game(&mut ui, NAME, 240.0 - crate::gamefont::width(NAME) / 2.0, ROW_Y, GAME_WHITE);
+        let name = say(NAME);
+        game(&mut ui, name, 240.0 - crate::gamefont::width(name) / 2.0, ROW_Y, GAME_WHITE);
         line(&mut ui, ROW_Y + 20.0);
     }
     ui
@@ -278,6 +283,8 @@ const MANY: usize = 4;
 struct Item {
     name: String,
     points: u32,
+    /// Told in one: how many (`name` is for the log then).
+    many: Option<usize>,
 }
 
 struct Popups {
@@ -340,7 +347,7 @@ impl Popups {
             if self.pause >= PAUSE && !self.waiting.is_empty() {
                 let item = if self.waiting.len() >= MANY {
                     let all: Vec<Item> = self.waiting.drain(..).collect();
-                    Item { name: format!("{} achievements", all.len()), points: all.iter().map(|i| i.points).sum() }
+                    Item { name: format!("{} achievements", all.len()), points: all.iter().map(|i| i.points).sum(), many: Some(all.len()) }
                 } else {
                     self.waiting.pop_front()?
                 };
@@ -354,21 +361,22 @@ impl Popups {
 /// A new one, by its id.
 pub fn earned(id: usize) {
     let (_, name, points, _) = achievements::LIST[id - 1];
-    POPUPS.lock().unwrap().waiting.push_back(Item { name: name.into(), points });
+    POPUPS.lock().unwrap().waiting.push_back(Item { name: name.into(), points, many: None });
 }
 
 const Y: f32 = 280.0;
 const H: f32 = 34.0;
 
 fn plate(i: &Item) -> Vec<Ui> {
-    let what = if i.name.ends_with(" achievements") { "Unlocked" } else { "Achievement unlocked" };
+    let what = say(if i.many.is_some() { "Unlocked" } else { "Achievement unlocked" });
+    let name = i.many.map_or(i.name.clone(), |n| format!("{n} {}", say("achievements")));
     let points = format!("+{}", i.points);
-    let w = (label_width(&i.name, 17.0).max(label_width(what, 13.0)) + 36.0 + 16.0 + label_width(&points, 17.0)).max(170.0);
+    let w = (label_width(&name, 17.0).max(label_width(what, 13.0)) + 36.0 + 16.0 + label_width(&points, 17.0)).max(170.0);
     let x = 240.0 - w / 2.0;
     let mut ui = vec![Ui::Rect([x, Y, w, H], rgba(INK, 0.72)), Ui::Rect([x, Y + H - 1.0, w, 1.0], rgba(ACCENT_HI, 1.0))];
     medal(&mut ui, (x + 18.0, Y + 16.5), 11.5, true);
     ui.push(Ui::Label((x + 36.0, Y + 10.0), what.into(), 13.0, rgba(ACCENT_HI, 1.0)));
-    ui.push(Ui::Label((x + 36.0, Y + 23.0), i.name.clone(), 17.0, rgba(WHITE, 1.0)));
+    ui.push(Ui::Label((x + 36.0, Y + 23.0), name, 17.0, rgba(WHITE, 1.0)));
     right(&mut ui, &points, x + w - 8.0, Y + 16.5, 17.0, GOLD);
     ui
 }
@@ -396,7 +404,7 @@ mod tests {
 
     fn with(n: usize) -> Popups {
         let mut p = Popups::new();
-        p.waiting = (0..n).map(|i| Item { name: format!("{i}"), points: 10 }).collect();
+        p.waiting = (0..n).map(|i| Item { name: format!("{i}"), points: 10, many: None }).collect();
         p
     }
 
@@ -432,7 +440,7 @@ mod tests {
         p.hush();
         assert!(run(&mut p, 20.0, |_| Place::Free).is_empty());
         // The launcher gone: a new one shows.
-        p.waiting.push_back(Item { name: "later".into(), points: 10 });
+        p.waiting.push_back(Item { name: "later".into(), points: 10, many: None });
         assert_eq!(run(&mut p, 6.0, |_| Place::Free)[0].0, "later");
     }
 

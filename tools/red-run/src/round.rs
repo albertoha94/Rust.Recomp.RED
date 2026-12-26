@@ -11,6 +11,7 @@
 
 use crate::actions::{self, Act as Rail, Confirm, Pad, Scheme};
 use crate::gfx::Ui;
+use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 use crate::screens::Screen;
 use crate::{keypad, notes, shop, Host};
@@ -53,7 +54,7 @@ pub struct Button {
     pub at: (f32, f32),
     /// The plate's width, its word and the word's size.
     pub w: f32,
-    pub word: &'static str,
+    pub word: Word,
     pub size: f32,
     /// At the screen's edge: the box goes inside the plate.
     pub edge: bool,
@@ -106,14 +107,26 @@ impl Button {
             Act::Prev => ui.extend(actions::prompt(scheme, "Q", Pad::Pill("LB"), key, actions::PROMPT)),
             Act::Next => ui.extend(actions::prompt(scheme, "E", Pad::Pill("RB"), key, actions::PROMPT)),
         }
-        let w = crate::gfx::label_width(self.word, self.size);
-        ui.push(Ui::Label((cx - w / 2.0, p[1] + 28.0), self.word.into(), self.size, rgba(WHITE, 1.0)));
+        let w = crate::gfx::label_width(self.word.text(), self.size);
+        ui.push(Ui::Label((cx - w / 2.0, p[1] + 28.0), self.word.text().into(), self.size, rgba(WHITE, 1.0)));
     }
 }
 
 /// The round X of the merchant and the keypad, bottom left.
-pub const fn x_left(word: &'static str, tint: [f32; 3]) -> Button {
+pub const fn x_left(word: Word, tint: [f32; 3]) -> Button {
     Button { act: Act::Back, cell: (7.0, 2.0), tint, at: (23.0, 250.0), w: 42.0, word, size: 16.0, edge: true }
+}
+
+/// Room for a word on a plate at the screen's edge.
+pub const ROOM: f32 = 40.0;
+
+/// The size of the words on a page's two plates: one for both, also while
+/// only one is there. English: each its own.
+pub fn pair(buttons: &mut [Button], words: &[(Word, f32)]) {
+    if !labels::english() {
+        let size = labels::size(16.0, words);
+        buttons.iter_mut().for_each(|b| b.size = size);
+    }
 }
 
 /// How the keys move on a screen.
@@ -303,7 +316,7 @@ mod tests {
 
     #[test]
     fn buttons_where_the_mock_has_them() {
-        let x = x_left("Back", MENU);
+        let x = x_left(Word::Back, MENU);
         assert!(near(x.plate(), [2.0, 276.0, 42.0, 40.0]));
         assert!(near(x.focus(), [5.4, 279.4, 35.2, 33.2]));
         let t = notes::TICK;
@@ -318,7 +331,7 @@ mod tests {
 
     #[test]
     fn the_games_old_places_do_nothing() {
-        let x = x_left("Leave", MENU);
+        let x = x_left(Word::Leave, MENU);
         assert!(x.hit((23.0, 250.0)) && x.hit((4.0, 300.0)) && x.hit((40.0, 312.0)));
         // The game's X reached to x 47 and y 318; the gap beside the button.
         assert!(!x.hit((46.5, 295.0)) && !x.hit((23.0, 318.0)) && !x.hit((3.0, 232.0)));

@@ -22,11 +22,33 @@ const LINES: [(&str, &[(u8, u8)]); 10] = [
     ("xyz", &[(1, 12), (15, 14), (31, 10)]),
 ];
 
-/// The two accented capitals the port writes: in the font's second sheet (as
-/// big as the first), on its first line, and how high they are: under them
-/// that line has the dots of the letters below.
-const SECOND: [(char, u8, u8); 2] = [('Ä', 19, 17), ('É', 71, 14)];
-const SECOND_HIGH: f32 = 22.0;
+/// The accented letters of the game's languages: most in the font's second
+/// sheet (as big as the first), the last ones under the first's `LINES`;
+/// their line (`LINE` high), and each with where its ink starts, how wide it
+/// is and the plain letter it is spaced as.
+#[rustfmt::skip]
+const ACCENTS: [(u8, &[(char, u8, u8, char)]); 5] = [
+    (0, &[('Â', 0, 17, 'A'), ('Ä', 19, 17, 'A'), ('Ç', 38, 14, 'C'), ('È', 54, 14, 'E'), ('É', 71, 14, 'E'), ('Ê', 88, 14, 'E'), ('Ì', 105, 7, 'I'), ('Í', 114, 7, 'I')]),
+    (1, &[('Î', 0, 7, 'I'), ('Ñ', 9, 17, 'N'), ('Ó', 28, 16, 'O'), ('Ö', 46, 16, 'O'), ('Ù', 64, 17, 'U'), ('Ú', 83, 17, 'U'), ('Ü', 102, 17, 'U')]),
+    (2, &[('ß', 0, 14, 's'), ('à', 17, 12, 'a'), ('á', 31, 12, 'a'), ('â', 45, 12, 'a'), ('ä', 59, 12, 'a'), ('ç', 73, 10, 'c'), ('è', 85, 11, 'e'), ('é', 98, 11, 'e'), ('ê', 111, 11, 'e')]),
+    (3, &[('ì', 0, 6, 'i'), ('í', 8, 6, 'i'), ('î', 16, 7, 'i'), ('ï', 25, 6, 'i'), ('ñ', 33, 13, 'n'), ('ò', 48, 12, 'o'), ('ó', 62, 12, 'o'), ('ô', 76, 12, 'o'), ('ö', 90, 12, 'o'), ('ù', 105, 12, 'u')]),
+    (4, &[('ú', 1, 12, 'u'), ('û', 16, 12, 'u'), ('ü', 31, 12, 'u'), ('œ', 45, 16, 'e')]),
+];
+const FIRST_TOO: [(char, u8, u8, char); 4] = [('¡', 43, 2, '!'), ('¿', 81, 8, '?'), ('À', 91, 17, 'A'), ('Á', 110, 17, 'A')];
+const FIRST_TOO_LINE: u8 = 9;
+/// How high they are: under them a line has the dots of the letters below.
+const ACCENT_HIGH: f32 = 22.0;
+
+/// An accented letter's picture and its plain letter.
+fn accented(ch: char) -> Option<(Picture, char)> {
+    let all = ACCENTS.iter().map(|l| (true, l.0, l.1)).chain([(false, FIRST_TOO_LINE, &FIRST_TOO[..])]);
+    all.into_iter().find_map(|(second, line, letters)| {
+        let &(_, x, w, plain) = letters.iter().find(|l| l.0 == ch)?;
+        // (These reach to the line's end.)
+        let high = if matches!(ch, 'ç' | 'Ç' | '¡' | '¿') { LINE } else { ACCENT_HIGH };
+        Some((Picture { second, at: [x as f32, line as f32 * LINE, w as f32, high] }, plain))
+    })
+}
 
 /// Space after a letter, as the game sets its menus (measured 2026-12-19).
 fn gap(ch: char) -> f32 {
@@ -77,8 +99,8 @@ pub fn set(text: &str) -> (Vec<(f32, Picture)>, f32) {
     let (mut x, mut end) = (0.0, 0.0);
     let mut v: Vec<(f32, Picture)> = Vec::new();
     for ch in text.chars() {
-        let second = SECOND.iter().find(|s| s.0 == ch).map(|s| Picture { second: true, at: [s.1 as f32, 0.0, s.2 as f32, SECOND_HIGH] });
-        let Some(p) = second.or_else(|| find(ch).map(|(sx, sy, w)| Picture { second: false, at: [sx, sy, w, LINE] })) else {
+        let plain = || find(ch).map(|(sx, sy, w)| (Picture { second: false, at: [sx, sy, w, LINE] }, ch));
+        let Some((p, plain)) = accented(ch).or_else(plain) else {
             x += SPACE;
             continue;
         };
@@ -90,16 +112,33 @@ pub fn set(text: &str) -> (Vec<(f32, Picture)>, f32) {
         x = end
             + match ch {
                 '0'..='9' | '/' | '$' => 1.0,
-                'Ä' => gap('A'),
-                _ => gap(ch),
+                _ => gap(plain),
             };
     }
     (v, end)
 }
 
-pub fn width(text: &str) -> f32 {
-    layout(text).1
+/// `text` needs `set`: it has a letter only that one can write.
+fn has_accents(text: &str) -> bool {
+    text.chars().any(|c| accented(c).is_some())
 }
+
+pub fn width(text: &str) -> f32 {
+    if has_accents(text) { set(text).1 } else { layout(text).1 }
+}
+
+/// A line of it, its left edge and middle at `at`, `k` times the font's size.
+pub fn line(at: (f32, f32), text: &str, k: f32, c: [f32; 4]) -> crate::gfx::Ui {
+    use crate::gfx::Ui;
+    if k != 1.0 || has_accents(text) { Ui::GameSet(at, text.into(), k, c) } else { Ui::Game(at, text.into(), c) }
+}
+
+/// The size for a line with this much room: the font's own, or a little
+/// smaller.
+pub fn fit(text: &str, room: f32) -> f32 {
+    if width(text) <= room { 1.0 } else { SMALLER }
+}
+pub const SMALLER: f32 = 0.87;
 
 #[cfg(test)]
 mod tests {
@@ -131,6 +170,18 @@ mod tests {
         assert_eq!(set("TRÉSORS").1, width("TRESORS") - 13.0 + 14.0);
         let (v, _) = set("É1");
         assert_eq!((v[0].1.second, v[0].1.at, v[1].1.second), (true, [71.0, 0.0, 14.0, 22.0], false));
+    }
+
+    /// Every letter the port's own words need in the game's languages.
+    #[test]
+    fn accents_have_a_picture() {
+        for c in "ÄÉÈÇÑÓÖÜÌÍßàáäçèéêìíñòóöùúûüœ¿¡ÀÁ".chars() {
+            assert!(accented(c).is_some(), "{c}");
+        }
+        // Spaced as the plain letter, with its own width.
+        assert_eq!(width("Velocità mouse"), width("Velocita mouse"));
+        assert!((width("Schärfe") - width("Scharfe")).abs() < 0.01);
+        assert_eq!(fit("Full screen", 500.0), 1.0);
     }
 
     #[test]

@@ -107,6 +107,8 @@ pub(crate) fn draw(shapes: &[Art], at: (f32, f32), k: f32) -> Vec<Ui> {
             Art::C(c, rad, col) => Ui::Circle(p(*c), rad * k, *col),
             Art::P(pts, top, bottom) => Ui::Poly(pts.iter().map(|&q| p(q)).collect(), *top, *bottom),
             Art::T(text, (x, cy), w, size, c, align) => {
+                // (Keys and buttons keep their names.)
+                let text = crate::labels::say(text);
                 let lw = label_width(text, *size);
                 let x = match align {
                     1 => x + w / 2.0 - lw / 2.0,
@@ -131,6 +133,26 @@ mod tests {
                     Art::P(pts, ..) => assert_eq!(crate::gfx::triangulate(pts).len(), pts.len() - 2, "{p:?}"),
                     Art::T(_, (x, y), w, ..) => assert!(*x >= 40.0 && x + w <= 440.0 && *y > 30.0, "{p:?}"),
                     _ => {}
+                }
+            }
+        }
+    }
+
+    /// In every language the words stay on the panel and off each other.
+    #[test]
+    fn words_of_every_language_fit() {
+        for l in 0..5 {
+            crate::labels::set_lang(l);
+            for p in PICTURES {
+                let words: Vec<(String, f32, f32, f32)> = draw(picture(p), (0.0, 0.0), 1.0)
+                    .into_iter()
+                    .filter_map(|u| if let Ui::Label((x, y), t, s, _) = u { Some((t.clone(), x, y, label_width(&t, s))) } else { None })
+                    .collect();
+                for (i, (t, x, y, w)) in words.iter().enumerate() {
+                    assert!(*x >= 44.0 && x + w <= 436.0, "{p:?} {t}");
+                    for (o, ox, oy, ow) in &words[..i] {
+                        assert!((y - oy).abs() > 7.0 || *x > ox + ow || *ox > x + w, "{p:?}: {t} on {o}");
+                    }
                 }
             }
         }

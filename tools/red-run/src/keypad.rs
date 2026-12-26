@@ -9,6 +9,7 @@
 //! the manager's state 5 (0xaf8d0).
 
 use crate::actions::{Act as Rail, Confirm};
+use crate::labels::Word;
 use crate::round::{self, Act, Button, Cmd, Nav, View, MENU};
 use crate::screens::{self, Screen};
 use crate::{Cpu, Host};
@@ -131,9 +132,10 @@ pub fn view(h: &Host, frame: u64) -> Option<View> {
     let mut v = View::new();
     if !complete(h, OBJECT.load(Relaxed)) {
         v.buttons = vec![
-            round::x_left("Leave", MENU),
-            Button { act: Act::Clear, cell: (1.0, 3.0), tint: MENU, at: (457.0, 250.0), w: 44.0, word: "Clear", size: 16.0, edge: true },
+            round::x_left(Word::Leave, MENU),
+            Button { act: Act::Clear, cell: (1.0, 3.0), tint: MENU, at: (457.0, 250.0), w: 44.0, word: Word::Clear, size: 16.0, edge: true },
         ];
+        round::pair(&mut v.buttons, &[(Word::Leave, round::ROOM), (Word::Clear, 42.0)]);
         v.rail = vec![Rail::Move("udlr"), Rail::Type, Rail::Select(Confirm::E)];
         v.rows = (0..KEYS.len()).map(cell).collect();
         v.focus = Some(cell(focus()));

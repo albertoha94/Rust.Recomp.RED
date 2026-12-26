@@ -25,7 +25,8 @@
 //!   page number is changed to Items: the Map is never up.
 
 use crate::actions::{self, Pad, Scheme};
-use crate::gfx::Ui;
+use crate::gfx::{label_width, Ui};
+use crate::labels::{self, Word};
 use crate::take::Low;
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -81,9 +82,13 @@ pub enum Act {
 /// phone's key: a pad's top button, X on a Switch pad).
 fn buttons() -> [(Act, f32, Low); 2] {
     let top = if actions::device() == actions::Device::Switch { "X" } else { "Y" };
+    // Both plates grow round their centres, 104 apart, and keep 6 between them.
+    // (With the keyboard's keys, the wider ones.)
+    let plate = |w: Word, key: &str, s: f32| 22.0 + label_width(w.text(), s) + actions::key_w(key, 20.0);
+    let size = labels::size_if(16.0, |s| (plate(Word::Ok, "E", s) + plate(Word::Items, "Tab", s)) / 2.0 + 6.0 <= 104.0);
     [
-        (Act::Ok, 188.0, Low { label: "OK", key: "E", pad: Pad::Face("A"), cell: (6.0, 1.0), glow: true }),
-        (Act::Items, 292.0, Low { label: "Items", key: "Tab", pad: Pad::Face(top), cell: crate::take::CASE, glow: false }),
+        (Act::Ok, 188.0, Low { word: Word::Ok, size, key: "E", pad: Pad::Face("A"), cell: (6.0, 1.0), glow: true }),
+        (Act::Items, 292.0, Low { word: Word::Items, size, key: "Tab", pad: Pad::Face(top), cell: crate::take::CASE, glow: false }),
     ]
 }
 

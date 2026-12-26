@@ -67,6 +67,7 @@ use crate::controls;
 use crate::gamestate;
 use crate::gfx::{Ui, UiFor};
 use crate::hud;
+use crate::labels::Word;
 use crate::notice;
 use crate::palette::{rgba, ACCENT, ACCENT_HI, BODY, INK, WHITE};
 use crate::screens::{Btn, Kind, Screen};
@@ -2586,10 +2587,10 @@ fn quit_dialog(h: &mut Host, s: &mut State, frame: u64, now: f64) {
         let lw = crate::gfx::label_width(text, size);
         ui.push(Ui::Label((240.0 - lw / 2.0, cy), text.into(), size, rgba(col, a)));
     };
-    centred(&mut ui, "QUIT", y + 16.0, 16.0, ACCENT_HI);
+    centred(&mut ui, Word::QuitTitle.text(), y + 16.0, 16.0, ACCENT_HI);
     ui.push(Ui::Rect([x + 14.0, y + 27.0, w - 28.0, 0.8], rgba(ACCENT_HI, 0.5 * a)));
-    centred(&mut ui, "Quit game?", y + 46.0, 22.0, WHITE);
-    for (r, text) in [(QUIT_YES, "Yes"), (QUIT_NO, "No")] {
+    centred(&mut ui, Word::QuitQuestion.text(), y + 46.0, 22.0, WHITE);
+    for (r, text) in [(QUIT_YES, Word::Yes.text()), (QUIT_NO, Word::No.text())] {
         ui.push(Ui::Rect(r, rgba(BODY, 0.9 * a)));
         for e in [[r[0], r[1], r[2], 0.8], [r[0], r[1] + r[3] - 0.8, r[2], 0.8], [r[0], r[1], 0.8, r[3]], [r[0] + r[2] - 0.8, r[1], 0.8, r[3]]] {
             ui.push(Ui::Rect(e, rgba(ACCENT, 0.85 * a)));

@@ -12,7 +12,8 @@
 
 use crate::actions::{self, Pad, Scheme};
 use crate::dead::Act;
-use crate::gfx::Ui;
+use crate::gfx::{label_width, Ui};
+use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -30,18 +31,18 @@ const LABEL: f32 = 16.0;
 
 struct Button {
     act: Act,
-    label: &'static str,
+    word: Word,
     key: &'static str,
     pad: &'static str,
     cell: (f32, f32),
-    /// The icon's centre; the plate's top and width.
+    /// The icon's centre; the plate's top and width (in English).
     cy: f32,
     plate: (f32, f32),
 }
 
 const BUTTONS: [Button; 2] = [
-    Button { act: Act::Retry, label: "Retry", key: "E", pad: "A", cell: (3.0, 3.0), cy: 146.0, plate: (172.0, 42.0) },
-    Button { act: Act::Quit, label: "Scores", key: "Esc", pad: "B", cell: (7.0, 2.0), cy: 246.0, plate: (272.0, D) },
+    Button { act: Act::Retry, word: Word::Retry, key: "E", pad: "A", cell: (3.0, 3.0), cy: 146.0, plate: (172.0, 42.0) },
+    Button { act: Act::Quit, word: Word::Scores, key: "Esc", pad: "B", cell: (7.0, 2.0), cy: 246.0, plate: (272.0, D) },
 ];
 
 static OPEN: AtomicBool = AtomicBool::new(false);
@@ -111,21 +112,35 @@ pub fn set_hover(a: Option<Act>) {
     HOVER.store(a.map_or(0, |a| a as u32 + 1), Relaxed);
 }
 
+/// The words' size, and the plates' width in the other languages: both the
+/// same, as wide as the longer word needs.
+fn words() -> (f32, Option<f32>) {
+    let both = BUTTONS.each_ref().map(|b| b.word);
+    let size = labels::size(LABEL, &both.map(|w| (w, 62.0)));
+    let longest = both.map(|w| label_width(w.text(), size)).into_iter().fold(0.0, f32::max);
+    (size, (!labels::english()).then(|| D.max(longest + 8.0)))
+}
+
 impl Button {
+    fn plate_w(&self) -> f32 {
+        words().1.unwrap_or(self.plate.1)
+    }
+
     /// Icon and plate together: the click area and the mouse's box.
     fn target(&self) -> [f32; 4] {
         let top = self.cy - D / 2.0;
-        [CX - D / 2.0, top, D, self.plate.0 + PLATE_H - top]
+        let w = D.max(self.plate_w());
+        [CX - w / 2.0, top, w, self.plate.0 + PLATE_H - top]
     }
 
     fn draw(&self, ui: &mut Vec<Ui>, scheme: Scheme) {
-        let (y, w) = self.plate;
+        let (y, w, size) = (self.plate.0, self.plate_w(), words().0);
         ui.push(Ui::Icon([CX - D / 2.0, self.cy - D / 2.0, D, D], [self.cell.0 * 64.0, self.cell.1 * 64.0, 64.0, 64.0], rgba(WHITE, 1.0)));
         ui.push(Ui::Rect([CX - w / 2.0, y, w, PLATE_H], rgba(INK, 0.5)));
         ui.push(Ui::Rect([CX - w / 2.0, y + PLATE_H - 1.0, w, 1.0], rgba(ACCENT_HI, 1.0)));
         ui.extend(actions::prompt(scheme, self.key, Pad::Face(self.pad), (CX, y + 13.0), actions::PROMPT));
-        let lw = crate::gfx::label_width(self.label, LABEL);
-        ui.push(Ui::Label((CX - lw / 2.0, y + 28.0), self.label.into(), LABEL, rgba(WHITE, 1.0)));
+        let lw = label_width(self.word.text(), size);
+        ui.push(Ui::Label((CX - lw / 2.0, y + 28.0), self.word.text().into(), size, rgba(WHITE, 1.0)));
     }
 }
 

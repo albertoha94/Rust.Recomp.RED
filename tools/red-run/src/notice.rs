@@ -17,6 +17,7 @@
 
 use crate::actions::Scheme;
 use crate::gfx::{label_width, Ui};
+use crate::labels::Word;
 use crate::palette::{rgba, ACCENT, ACCENT_HI, INK, WHITE};
 use std::sync::Mutex;
 
@@ -37,7 +38,7 @@ struct State {
     /// None until the first input (the icon then follows the controllers).
     scheme: Option<Scheme>,
     /// The message and when it was shown.
-    msg: Option<(String, f64)>,
+    msg: Option<(Word, f64)>,
     /// When the first input came (the start icon fades after it).
     first_input: Option<f64>,
     /// When the header was first drawn (the start icon fades in from then).
@@ -50,7 +51,7 @@ static STATE: Mutex<State> = Mutex::new(State { scheme: None, msg: None, first_i
 pub fn used(s: Scheme, now: f64) {
     let mut st = STATE.lock().unwrap();
     if st.scheme.is_some_and(|old| old != s) {
-        st.msg = Some(("Control scheme changed.".to_string(), now));
+        st.msg = Some((Word::SchemeChanged, now));
     }
     if st.scheme != Some(s) {
         println!("control scheme: {s:?}");
@@ -62,7 +63,7 @@ pub fn used(s: Scheme, now: f64) {
 /// A controller was unplugged; `left` are still connected.
 pub fn disconnected(left: usize, now: f64) {
     let mut st = STATE.lock().unwrap();
-    st.msg = Some(("Control disconnected".to_string(), now));
+    st.msg = Some((Word::Disconnected, now));
     if left == 0 && st.scheme == Some(Scheme::Controller) {
         st.scheme = Some(Scheme::Keyboard);
     }
@@ -100,7 +101,7 @@ pub fn frame(now: f64, pads: usize) -> Vec<Ui> {
     let mut st = STATE.lock().unwrap();
     let start = *st.start.get_or_insert(now);
     let scheme = st.scheme.unwrap_or(if pads > 0 { Scheme::Controller } else { Scheme::Keyboard });
-    let msg = st.msg.as_ref().map(|(text, since)| (text, *since, fade_in(now, *since) * fade_out(now, *since))).filter(|m| m.2 > 0.0);
+    let msg = st.msg.as_ref().map(|(word, since)| (word.text(), *since, fade_in(now, *since) * fade_out(now, *since))).filter(|m| m.2 > 0.0);
     let icon_a = icon_alpha(&st, now);
     // The icon (re)appears with each message: it flashes from then.
     let shown_since = msg.map_or(start, |m| m.1.max(start));
@@ -110,7 +111,7 @@ pub fn frame(now: f64, pads: usize) -> Vec<Ui> {
         let w = label_width(text, TEXT) + 12.0;
         ui.push(Ui::Rect([MSG_X, MARGIN, w, 15.0], rgba(INK, 0.5 * a)));
         ui.push(Ui::Rect([MSG_X, MARGIN + 14.0, w, 1.0], rgba(ACCENT_HI, a)));
-        ui.push(Ui::Label((MSG_X + 6.0, MARGIN + 7.5), text.clone(), TEXT, rgba(WHITE, a)));
+        ui.push(Ui::Label((MSG_X + 6.0, MARGIN + 7.5), text.into(), TEXT, rgba(WHITE, a)));
     }
     if icon_a > 0.0 {
         // Flashing for its first seconds: the icon pulses, the plate stays.

@@ -14,6 +14,7 @@
 //! gameplay's prompt under the help icon (input.rs).
 
 use crate::gfx::{label_width, Ui};
+use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT, ACCENT_HI, DEEP, DIM, FACE, INK, WHITE};
 use std::sync::atomic::{AtomicU8, Ordering};
 
@@ -177,21 +178,25 @@ pub enum Act {
 }
 
 impl Act {
-    fn label(self) -> &'static str {
+    fn word(self) -> Word {
         match self {
-            Act::Move(_) => "Move",
-            Act::Scroll => "Scroll",
-            Act::Adjust => "Adjust",
-            Act::Page => "Page",
-            Act::Select(_) => "Select",
-            Act::Read => "Read",
-            Act::Back => "Back",
-            Act::Close => "Close",
-            Act::Quit => "Quit",
-            Act::Skip => "Skip",
-            Act::Continue => "Continue",
-            Act::Type => "Type",
+            Act::Move(_) => Word::Move,
+            Act::Scroll => Word::Scroll,
+            Act::Adjust => Word::Adjust,
+            Act::Page => Word::Page,
+            Act::Select(_) => Word::Select,
+            Act::Read => Word::Read,
+            Act::Back => Word::Back,
+            Act::Close => Word::Close,
+            Act::Quit => Word::Quit,
+            Act::Skip => Word::Skip,
+            Act::Continue => Word::Continue,
+            Act::Type => Word::Type,
         }
+    }
+
+    fn label(self) -> &'static str {
+        self.word().text()
     }
 
     fn prompt(self, scheme: Scheme) -> Prompt {
@@ -253,6 +258,10 @@ const RAIL_PAD: f32 = 5.0;
 const ENTRY: f32 = 30.0;
 const ENTRY_GAP: f32 = 5.0;
 const TEXT: f32 = 16.0;
+/// How wide a word makes the rail at most in the other languages: beside a
+/// list; alone on its screen (the Credits, the notices after them).
+const RAIL_MAX: f32 = 44.0;
+const RAIL_MAX_ALONE: f32 = 64.0;
 /// The rail's bottom on most screens (4 from the bottom).
 pub const BOTTOM: f32 = 316.0;
 
@@ -275,6 +284,17 @@ fn prompt_w(p: Prompt) -> f32 {
     }
 }
 
+/// How wide a word may make the rail (none in English: it never had a limit),
+/// and the size of its words.
+fn rail_text(acts: &[Act]) -> (f32, f32) {
+    if labels::english() {
+        return (f32::MAX, TEXT);
+    }
+    let max = if matches!(acts, [Act::Skip | Act::Continue]) { RAIL_MAX_ALONE } else { RAIL_MAX };
+    let words: Vec<_> = acts.iter().map(|a| (a.word(), max - 4.0)).collect();
+    (max, labels::size(TEXT, &words))
+}
+
 /// The rail's rectangle for these entries, its bottom at `bottom`.
 pub fn rail_rect(scheme: Scheme, acts: &[Act], bottom: f32) -> Option<[f32; 4]> {
     if acts.is_empty() {
@@ -282,7 +302,8 @@ pub fn rail_rect(scheme: Scheme, acts: &[Act], bottom: f32) -> Option<[f32; 4]> 
     }
     let n = acts.len() as f32;
     let h = 2.0 * RAIL_PAD + n * ENTRY + (n - 1.0) * ENTRY_GAP;
-    let w = acts.iter().map(|a| (prompt_w(a.prompt(scheme)) + 6.0).max(label_width(a.label(), TEXT) + 8.0)).fold(RAIL_W, f32::max);
+    let (max, size) = rail_text(acts);
+    let w = acts.iter().map(|a| (prompt_w(a.prompt(scheme)) + 6.0).max((label_width(a.label(), size) + 8.0).min(max))).fold(RAIL_W, f32::max);
     Some([RAIL_X, bottom - h, w, h])
 }
 
@@ -295,13 +316,14 @@ pub fn rail(scheme: Scheme, acts: &[Act], bottom: f32) -> Vec<Ui> {
 pub fn rail_at(scheme: Scheme, acts: &[Act], x: f32, bottom: f32) -> Vec<Ui> {
     let Some(mut r) = rail_rect(scheme, acts, bottom) else { return Vec::new() };
     r[0] = x;
+    let size = rail_text(acts).1;
     let mut ui = vec![Ui::Rect(r, rgba(INK, 0.5)), Ui::Rect([r[0], r[1] + r[3] - 1.0, r[2], 1.0], rgba(ACCENT_HI, 1.0))];
     let cx = r[0] + r[2] / 2.0;
     for (i, a) in acts.iter().enumerate() {
         let top = r[1] + RAIL_PAD + i as f32 * (ENTRY + ENTRY_GAP);
         draw_prompt(&mut ui, a.prompt(scheme), (cx, top + 8.0));
-        let lw = label_width(a.label(), TEXT);
-        ui.push(Ui::Label((cx - lw / 2.0, top + 23.0), a.label().into(), TEXT, rgba(WHITE, 1.0)));
+        let lw = label_width(a.label(), size);
+        ui.push(Ui::Label((cx - lw / 2.0, top + 23.0), a.label().into(), size, rgba(WHITE, 1.0)));
     }
     ui
 }

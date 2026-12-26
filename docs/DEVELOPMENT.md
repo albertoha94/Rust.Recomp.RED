@@ -1466,3 +1466,37 @@ The user, at the first zombie: four blue marks pulsed where the touch pad was, a
   Spanish with a controller. Old: the four marks and the knife's ring. New: none, and `RED_HUDLOG` has no draw of a lit pad mark or of the ring at the
   knife. The hints' texts, the prompts (door, ladder, item, Struggle), the take screen with and without a hint, the radio and the phone look the same.
 - **Not met in a run:** the edge, talk and window hints (the same code), the timed circles, the Mac and the Deck.
+
+## 2026-12-26: the port's own labels in the game's language
+
+The user, playing 1.3.5 in Spanish: the actions still showed in English. They approved the mocks of every screen in the five languages ("Build as shown");
+achievement names stay English, what to do for them is translated. Spec, words and rooms: `design/translated-labels-2026-12-26.md`.
+
+- **`labels.rs`** has every word. `Word` is a label on the game's screens, `say(english)` a text of the port's own pages and of the controls picture,
+  `achievement(n)` what to do for one. English comes back unchanged and with its old size.
+- **Names in the code stay English.** Rows, buttons and actions are found by their English names (`NAME`, `Act`); only what draws, measures or takes a click asks
+  `labels`. 1.3.4 broke where shown text and list were one value, so every row has to be pressed after a change here, in every language.
+- **The language** is the one of the texts the game has loaded (`tutorial::loaded`), looked at on every step and as a frame is drawn: rail and rows change
+  together, back to English too. The log says it: `labels: German, 52 of 52 texts from the game`. A language without words gets English.
+- **Between two languages the game says English** for some four frames, with the old texts still loaded (from English to another it doesn't show). `settled` waits until the
+  texts themselves have changed, so German goes straight to Spanish.
+- **The game's own words** (Yes, No, Buy, Sell, Open, ...) and the achievements' descriptions are read from the player's copy by id, never written here. The third and
+  fourth column of `WORDS`: the id and the languages that use it. The game writes some in capitals: `written` leaves one. An id that isn't there: our word (a description: English).
+- **Too long:** the plate widens where it can, then the words of that bar or pair get smaller together (16, 14, 13, 12; `size`), then a shorter word (radio Skip, a note's
+  Previous). Never cut. Click areas are the drawn plates.
+- **The menu font's accents** (`gamefont.rs`): the letters are in the game's second sheet, four of them under the first; `ACCENTS` and `FIRST_TOO` say where.
+- **Tests:** every label against its room in every language with both fonts (Arial Bold as Windows draws it, Liberation Sans Bold of the Mac and Linux builds, for which
+  `ttf-parser` is a test-only dependency on Windows too), the sizes of the mocks, every letter in its font, every text there once, the rails' English widths.
+  Arial draws "Bewegen" 40.1 wide in a room of 40: `SLACK`.
+- **Nothing makes players' setup run again**: only `red-run` changed.
+
+**Checked** on Windows in hidden runs, every screen of the mocks in the five languages, with keyboard and with a controller's keys, next to the mocks (`build/review-2026-12-26/labels-built/`, not in git):
+
+- Pressed, not only looked at: each row of the title, Options, Extras, the phone's Options and the Recomp settings page, by keyboard and controller; every setting changed and put back (controller: in Spanish only); the Language page
+  in every direction. Nothing without an answer.
+- English against the build before: the port's writing is the same on every compared screen.
+- F1 with keyboard, Xbox, PS5, Switch and Deck pictures. The German plates at their new edges by mouse (take, dead, results).
+- Frame time: `labels` takes about 0.01 ms a frame (0.03 at most), 60 fps with both builds. The processor time of a whole run swings between 3 and 17 ms a frame with the display wait, in the old build too:
+  time the code itself, not the process.
+
+**Not checked:** the Mac and the Deck (their font is measured by the unit tests only), real controllers. The action prompts (Struggle, Talk, Climb over, ...) were switched on by the test, not met in play.

@@ -72,6 +72,7 @@ mod shop;
 mod keypad;
 mod launcher;
 mod keep;
+mod labels;
 mod laser;
 mod lzma;
 mod notes;

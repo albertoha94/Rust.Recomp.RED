@@ -10,6 +10,7 @@
 //! the key alone (no plate).
 
 use crate::gfx::Ui;
+use crate::labels::Word;
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 
 /// One action: the icon cell (column, row of the 8 x 4 sheet), its label,
@@ -17,7 +18,7 @@ use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Look {
     pub cell: (i32, i32),
-    pub label: Option<&'static str>,
+    pub label: Option<Word>,
     pub urgent: bool,
 }
 
@@ -25,19 +26,19 @@ pub struct Look {
 /// game memory 2026-12-13: Open (both doors), ClimbUp (ladder), JumpDown
 /// (hatch), JumpThrough (window), Take (a pickup), ShakeOff (zombie grab).
 /// Kick / ClimbThrough are in the game's code (0xfd418, 0x86294), not seen.
-const LOOKS: &[(&str, (i32, i32), &str, bool)] = &[
-    ("ID_Ingame_Open", (0, 2), "Open", false),
-    ("ID_Ingame_ClimbUp", (5, 1), "Climb", false),
-    ("ID_Ingame_JumpThrough", (1, 2), "Jump", false),
-    ("ID_Ingame_JumpDown", (4, 0), "Drop down", false),
-    ("ID_Ingame_ShakeOff", (3, 1), "Struggle", true),
-    ("ID_Ingame_Take", (2, 3), "Take", false),
-    ("ID_Ingame_Kick", (4, 1), "Kick", false),
-    ("ID_Ingame_ClimbThrough", (1, 1), "Climb over", false),
-    ("ID_Ingame_Enter", (0, 2), "Enter", false),
-    ("ID_Ingame_Exit", (0, 2), "Exit", false),
-    ("ID_Ingame_Check", (0, 0), "Check", false),
-    ("ID_Ingame_Talk", (5, 2), "Talk", false),
+const LOOKS: &[(&str, (i32, i32), Word, bool)] = &[
+    ("ID_Ingame_Open", (0, 2), Word::Open, false),
+    ("ID_Ingame_ClimbUp", (5, 1), Word::Climb, false),
+    ("ID_Ingame_JumpThrough", (1, 2), Word::Jump, false),
+    ("ID_Ingame_JumpDown", (4, 0), Word::DropDown, false),
+    ("ID_Ingame_ShakeOff", (3, 1), Word::Struggle, true),
+    ("ID_Ingame_Take", (2, 3), Word::Take, false),
+    ("ID_Ingame_Kick", (4, 1), Word::Kick, false),
+    ("ID_Ingame_ClimbThrough", (1, 1), Word::ClimbOver, false),
+    ("ID_Ingame_Enter", (0, 2), Word::Enter, false),
+    ("ID_Ingame_Exit", (0, 2), Word::Exit, false),
+    ("ID_Ingame_Check", (0, 0), Word::Check, false),
+    ("ID_Ingame_Talk", (5, 2), Word::Talk, false),
 ];
 
 pub fn look(id: u32) -> Option<Look> {
@@ -121,7 +122,7 @@ impl Fade {
 
 /// The line's plate: x, width (None without label).
 fn plate(l: Look) -> Option<(f32, f32)> {
-    let t = l.label?;
+    let t = l.label?.text();
     let w = PAD + crate::gfx::label_width(t, LABEL) + GAP + KEY + PAD;
     Some((CX - w / 2.0, w))
 }
@@ -162,7 +163,7 @@ fn group(l: Look, _key: &impl Fn((f32, f32), f32) -> Vec<Ui>, _: bool) -> Vec<Ui
     let (c, rw) = l.cell;
     ui.push(Ui::Icon([CX - D / 2.0, CY - D / 2.0, D, D], [c as f32 * 64.0, rw as f32 * 64.0, 64.0, 64.0], rgba(WHITE, 0.86)));
     if let (Some(t), Some((x, _))) = (l.label, plate(l)) {
-        ui.push(Ui::Label((x + PAD, LINE_Y), t.into(), LABEL, rgba(WHITE, 1.0)));
+        ui.push(Ui::Label((x + PAD, LINE_Y), t.text().into(), LABEL, rgba(WHITE, 1.0)));
     }
     ui
 }
@@ -236,17 +237,17 @@ mod tests {
     #[test]
     fn ids_seen_in_game_memory() {
         // The hashes 0xfd418 returned (RED_INPUTLOG "action id"), 2026-12-13.
-        assert_eq!(look(0x10db9433).unwrap().label, Some("Open"));
-        assert_eq!(look(0xd37915cd).unwrap().label, Some("Climb"));
-        assert_eq!(look(0x1ec0c9be).unwrap().label, Some("Jump"));
-        assert_eq!(look(0x76c0b0f5).unwrap().label, Some("Drop down"));
-        assert_eq!(look(0x10de1306).unwrap().label, Some("Take"));
+        assert_eq!(look(0x10db9433).unwrap().label, Some(Word::Open));
+        assert_eq!(look(0xd37915cd).unwrap().label, Some(Word::Climb));
+        assert_eq!(look(0x1ec0c9be).unwrap().label, Some(Word::Jump));
+        assert_eq!(look(0x76c0b0f5).unwrap().label, Some(Word::DropDown));
+        assert_eq!(look(0x10de1306).unwrap().label, Some(Word::Take));
         assert!(look(0xc0043f28).unwrap().urgent);
         // 2026-12-19.
-        assert_eq!(look(0x2b984bdf).unwrap().label, Some("Enter"));
-        assert_eq!(look(0x10d63afb).unwrap().label, Some("Exit"));
-        assert_eq!(look(0x2b70907f).unwrap().label, Some("Check"));
-        assert_eq!(look(0x10de132d).unwrap().label, Some("Talk"));
+        assert_eq!(look(0x2b984bdf).unwrap().label, Some(Word::Enter));
+        assert_eq!(look(0x10d63afb).unwrap().label, Some(Word::Exit));
+        assert_eq!(look(0x2b70907f).unwrap().label, Some(Word::Check));
+        assert_eq!(look(0x10de132d).unwrap().label, Some(Word::Talk));
         assert_eq!(look(0x8c25c90e), None); // ID_Ingame_Use: no label
     }
 }

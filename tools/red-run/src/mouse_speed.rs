@@ -271,7 +271,7 @@ pub fn frame(frame: u64) -> Vec<Ui> {
         sides(y, high, [0.0, 0.0, 0.0, 0.95]);
         sides(y + high, 0.9, [1.0, 1.0, 1.0, 0.83]);
     }
-    ui.push(Ui::Game((l.words, cy), NAME.into(), rgba(if phone { TEAL } else { WHITE }, 1.0)));
+    ui.push(crate::gamefont::line((l.words, cy), crate::labels::say(NAME), 1.0, rgba(if phone { TEAL } else { WHITE }, 1.0)));
     // Soft at its edges, as the game's.
     let c = if phone { TEAL_TRACK } else { WHITE };
     ui.push(Ui::Rect([l.track, cy - 1.1, TRACK, 2.2], rgba(c, 0.4)));

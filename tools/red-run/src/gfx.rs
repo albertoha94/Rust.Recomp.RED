@@ -1101,6 +1101,7 @@ impl Gfx {
         // screen or of the radio: what input.rs built before it is not drawn
         // (it builds the new ones on its next pass), only the notice.
         let h = crate::host_mut();
+        crate::labels::update(h);
         let take = crate::take::up(self.frames);
         let case_full = !take && crate::casefull::up(self.frames);
         let dead = crate::dead::up(self.frames);

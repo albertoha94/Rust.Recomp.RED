@@ -14,6 +14,7 @@
 
 use crate::actions::{self, Pad, Scheme};
 use crate::gfx::{label_width, Ui};
+use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT, ACCENT_HI, INK, WHITE};
 use crate::{phone, round, sound, Cpu, Host};
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
@@ -215,17 +216,21 @@ fn plate(ui: &mut Vec<Ui>, r: [f32; 4]) {
     ui.push(Ui::Rect([r[0], r[1] + r[3] - 1.0, r[2], 1.0], rgba(ACCENT_HI, 1.0)));
 }
 
-/// A word 14 high, centred on (`x`, `y`).
-fn word(ui: &mut Vec<Ui>, t: &str, x: f32, y: f32) {
-    ui.push(Ui::Label((x - label_width(t, 14.0) / 2.0, y), t.into(), 14.0, rgba(WHITE, 1.0)));
+/// The plates' words, 14 high (in English).
+const TEXT: f32 = 14.0;
+
+/// A word `size` high, centred on (`x`, `y`).
+fn word(ui: &mut Vec<Ui>, t: Word, size: f32, x: f32, y: f32) {
+    ui.push(Ui::Label((x - label_width(t.text(), size) / 2.0, y), t.text().into(), size, rgba(WHITE, 1.0)));
 }
 
-fn floor_button(ui: &mut Vec<Ui>, scheme: Scheme, at: (f32, f32), cell: (f32, f32), key: (&str, &'static str), way: &str) {
+fn floor_button(ui: &mut Vec<Ui>, scheme: Scheme, at: (f32, f32), cell: (f32, f32), key: (&str, &'static str), lines: [Word; 2]) {
     ui.push(Ui::Icon([at.0 - D / 2.0, at.1 - D / 2.0, D, D], [cell.0 * 64.0, cell.1 * 64.0, 64.0, 64.0], rgba(round::MENU, 1.0)));
     plate(ui, floor_plate(at));
     ui.extend(actions::prompt(scheme, key.0, Pad::Pill(key.1), (at.0, at.1 + 39.0), actions::PROMPT));
-    word(ui, "Floor", at.0, at.1 + 54.0);
-    word(ui, way, at.0, at.1 + 66.0);
+    let size = labels::size(TEXT, &[Word::FloorUp, Word::Up, Word::FloorDown, Word::Down].map(|w| (w, 40.0)));
+    word(ui, lines[0], size, at.0, at.1 + 54.0);
+    word(ui, lines[1], size, at.0, at.1 + 66.0);
 }
 
 /// What the port draws on the Map or a note in the frame being presented.
@@ -235,21 +240,22 @@ pub fn frame(h: &Host, frame: u64, scheme: Scheme) -> Vec<Ui> {
         Some((phone::MAP, page)) => {
             let (floor, n) = floors(h, page);
             if floor + 1 < n {
-                floor_button(&mut ui, scheme, UP_AT, PLUS, ("+", "RT"), "up");
+                floor_button(&mut ui, scheme, UP_AT, PLUS, ("+", "RT"), [Word::FloorUp, Word::Up]);
             }
             if floor > 0 && n > 1 {
-                floor_button(&mut ui, scheme, DOWN_AT, MINUS, ("-", "LT"), "down");
+                floor_button(&mut ui, scheme, DOWN_AT, MINUS, ("-", "LT"), [Word::FloorDown, Word::Down]);
             }
             ui.extend(crate::treasures::line(h));
         }
         Some((phone::NOTE, page)) => {
             let (at, n) = pages(h, page);
-            for (on, r, arm, t) in [(at > 0, PREV_PLATE, "l", "Previous"), (at + 1 < n, NEXT_PLATE, "r", "Next")] {
+            let size = labels::size(TEXT, &[(Word::PreviousNote, 42.0), (Word::Next, 42.0)]);
+            for (on, r, arm, t) in [(at > 0, PREV_PLATE, "l", Word::PreviousNote), (at + 1 < n, NEXT_PLATE, "r", Word::Next)] {
                 if on {
                     let x = r[0] + r[2] / 2.0;
                     plate(&mut ui, r);
                     ui.extend(actions::arrows(scheme, arm, (x, r[1] + 13.0)));
-                    word(&mut ui, t, x, r[1] + 28.0);
+                    word(&mut ui, t, size, x, r[1] + 28.0);
                 }
             }
             if n > 1 {

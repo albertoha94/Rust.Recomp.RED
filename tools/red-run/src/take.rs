@@ -19,6 +19,7 @@
 
 use crate::actions::{self, Pad, Scheme};
 use crate::gfx::Ui;
+use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -209,8 +210,8 @@ const FADE: f64 = 0.2;
 const TOP: f32 = CY - D / 2.0;
 
 impl Act {
-    fn label(self) -> &'static str {
-        ["OK", "Use", "Take", "Leave"][self as usize]
+    fn word(self) -> Word {
+        [Word::Ok, Word::Use, Word::Take, Word::LeaveItem][self as usize]
     }
 
     /// Its key, and its button (by Xbox position; `Use` as Reload's).
@@ -252,18 +253,24 @@ pub fn case_icon(at: (f32, f32), w: f32, c: [f32; 4]) -> Vec<Ui> {
 /// One of a screen's buttons in the low row: the icon, its plate with label
 /// and key (the dead screen's and the full case's too, dead.rs, casefull.rs).
 pub struct Low {
-    pub label: &'static str,
+    pub word: Word,
+    /// The word's size (LABEL in English).
+    pub size: f32,
     pub key: &'static str,
     pub pad: Pad,
     pub cell: (f32, f32),
     pub glow: bool,
 }
 
+/// Room for a word on such a plate; beside Esc's key, which is wider.
+pub const ROOM: f32 = 58.0;
+pub const ROOM_ESC: f32 = 53.0;
+
 impl Low {
     /// The plate: x, width (and the key's width).
     fn plate(&self, cx: f32, scheme: Scheme) -> (f32, f32, f32) {
         let k = if scheme == Scheme::Controller { KEY } else { actions::key_w(self.key, KEY) };
-        let w = PAD + crate::gfx::label_width(self.label, LABEL) + GAP + k + PAD;
+        let w = PAD + crate::gfx::label_width(self.word.text(), self.size) + GAP + k + PAD;
         (cx - w / 2.0, w, k)
     }
 
@@ -291,14 +298,16 @@ impl Low {
         } else {
             ui.push(cell_icon(self.cell, (cx, CY), D, c));
         }
-        ui.push(Ui::Label((x + PAD, LINE_Y), self.label.into(), LABEL, rgba(WHITE, 1.0)));
+        ui.push(Ui::Label((x + PAD, LINE_Y), self.word.text().into(), self.size, rgba(WHITE, 1.0)));
         ui.extend(actions::prompt(scheme, self.key, self.pad, (x + w - PAD - k / 2.0, LINE_Y), KEY));
     }
 }
 
 fn low(a: Act) -> Low {
     let (key, pad) = a.key();
-    Low { label: a.label(), key, pad, cell: a.cell(), glow: matches!(a, Act::Take | Act::Ok) }
+    // One size for the question's buttons, with the hand or without.
+    let size = labels::size(LABEL, &[(Word::Take, ROOM), (Word::Use, ROOM), (Word::LeaveItem, ROOM_ESC)]);
+    Low { word: a.word(), size, key, pad, cell: a.cell(), glow: matches!(a, Act::Take | Act::Ok) }
 }
 
 /// A button's mouse target.
@@ -370,6 +379,7 @@ const RADIO: [((i32, i32), (f32, f32), (f32, f32)); 2] = [((6, 0), (23.0, 297.0)
 const RADIO_D: f32 = 45.3;
 /// Their plates (42 x 40) start here.
 const RADIO_PLATE: [f32; 2] = [2.0, 436.0];
+const RADIO_WORDS: [Word; 2] = [Word::SkipRadio, Word::NextRadio];
 /// The game's colour for these icons.
 const RADIO_TINT: [f32; 3] = [224.0 / 255.0, 247.0 / 255.0, 249.0 / 255.0];
 /// The frame (+1) the game last drew each in.
@@ -403,8 +413,9 @@ pub fn radio_box(i: usize) -> [f32; 4] {
 /// The radio's buttons with their keys, for the frame being presented: each
 /// one only if the game drew it.
 pub fn radio(frame: u64, scheme: Scheme) -> Vec<Ui> {
+    let size = labels::size(LABEL, &RADIO_WORDS.map(|w| (w, crate::round::ROOM)));
     let mut ui = Vec::new();
-    for (i, (key, pad, label)) in [("Esc", "B", "Skip"), ("E", "A", "Next")].into_iter().enumerate() {
+    for (i, (key, pad, word)) in [("Esc", "B", RADIO_WORDS[0]), ("E", "A", RADIO_WORDS[1])].into_iter().enumerate() {
         if DRAWN[i].load(Relaxed) != frame + 1 {
             continue;
         }
@@ -414,8 +425,8 @@ pub fn radio(frame: u64, scheme: Scheme) -> Vec<Ui> {
         ui.push(Ui::Rect([x, 276.0, 42.0, 40.0], rgba(INK, 0.5)));
         ui.push(Ui::Rect([x, 315.0, 42.0, 1.0], rgba(ACCENT_HI, 1.0)));
         ui.extend(actions::prompt(scheme, key, Pad::Face(pad), (at.0, 289.0), actions::PROMPT));
-        let w = crate::gfx::label_width(label, LABEL);
-        ui.push(Ui::Label((at.0 - w / 2.0, 304.0), label.into(), LABEL, rgba(WHITE, 1.0)));
+        let w = crate::gfx::label_width(word.text(), size);
+        ui.push(Ui::Label((at.0 - w / 2.0, 304.0), word.text().into(), size, rgba(WHITE, 1.0)));
     }
     ui
 }

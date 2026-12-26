@@ -152,6 +152,24 @@ pub fn language(h: &Host) -> Option<usize> {
     LANGUAGES.iter().position(|l| file.eq_ignore_ascii_case(l))
 }
 
+/// The texts loaded now: their language (None: not one of LANGUAGES), where
+/// they start and something that differs between two loads. None: no texts,
+/// or they are being loaded (`probe`: a text the port never changes).
+pub fn loaded(h: &Host, probe: u32) -> Option<(Option<usize>, u32, u32)> {
+    let (base, list) = (h.rd32(TABLE + 0x14), h.rd32(TABLE + 0x18));
+    if base == 0 || list == 0 || h.rd32(TABLE + 8) == 0 || h.rd32(TABLE + 0xc) == 0 || h.rd32(TEXTS) == 0 {
+        return None;
+    }
+    let at = h.rd32(list + 4 * number(h, probe)?);
+    (at != NOT_LOADED).then(|| (language(h), base, at))
+}
+
+/// The game's text with this id.
+pub fn text(h: &Host, id: u32) -> Option<String> {
+    let at = h.rd32(h.rd32(TABLE + 0x18) + 4 * number(h, id)?);
+    (at != NOT_LOADED).then(|| h.cstr(h.rd32(TABLE + 0x14).wrapping_add(at)))
+}
+
 /// The game's memory with `text` in it.
 fn make(h: &mut Host, text: &str) -> u32 {
     let p = crate::os::alloc_zeroed(h, text.len() as u32 + 1);
@@ -221,6 +239,7 @@ pub fn on_enter(h: &mut Host, addr: u32) {
     if addr != UPDATE {
         return;
     }
+    crate::labels::update(h);
     let (base, list) = (h.rd32(TABLE + 0x14), h.rd32(TABLE + 0x18));
     if base == 0 || list == 0 || h.rd32(TABLE + 8) == 0 || h.rd32(TABLE + 0xc) == 0 {
         return;

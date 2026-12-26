@@ -18,6 +18,8 @@
 //!   event, msg): it tells the script (Event_MessageComplete) and goes back
 //!   to play; the port calls the same.
 
+use crate::gfx::label_width;
+use crate::labels::{self, Word};
 use crate::round::{self, Act, Button, Cmd, Nav, View, LEVEL};
 use crate::screens::{self, Screen};
 use crate::{Cpu, Host};
@@ -39,11 +41,11 @@ const NEXT_LEVEL: u32 = 0x95264;
 const GAME: u32 = 0x238d20;
 
 /// The bottom row (the user, 2026-12-16): no text of any page reaches it.
-pub const PREV: Button = Button { act: Act::Prev, cell: (1.0, 3.0), tint: LEVEL, at: (45.0, 250.0), w: 55.2, word: "Previous", size: 16.0, edge: false };
-pub const NEXT: Button = Button { act: Act::Next, cell: (4.0, 3.0), tint: LEVEL, at: (381.0, 250.0), w: 42.0, word: "Next", size: 16.0, edge: false };
-pub const CLOSE: Button = Button { act: Act::Back, cell: (7.0, 2.0), tint: LEVEL, at: (435.0, 250.0), w: 42.0, word: "Close", size: 16.0, edge: false };
-pub const TICK: Button = Button { act: Act::Go, cell: (6.0, 1.0), tint: LEVEL, at: (435.0, 250.0), w: 56.4, word: "Continue", size: 16.0, edge: false };
-pub const OK: Button = Button { act: Act::Go, cell: (6.0, 1.0), tint: LEVEL, at: (435.0, 250.0), w: 42.0, word: "OK", size: 16.0, edge: false };
+pub const PREV: Button = Button { act: Act::Prev, cell: (1.0, 3.0), tint: LEVEL, at: (45.0, 250.0), w: 55.2, word: Word::Previous, size: 16.0, edge: false };
+pub const NEXT: Button = Button { act: Act::Next, cell: (4.0, 3.0), tint: LEVEL, at: (381.0, 250.0), w: 42.0, word: Word::Next, size: 16.0, edge: false };
+pub const CLOSE: Button = Button { act: Act::Back, cell: (7.0, 2.0), tint: LEVEL, at: (435.0, 250.0), w: 42.0, word: Word::Close, size: 16.0, edge: false };
+pub const TICK: Button = Button { act: Act::Go, cell: (6.0, 1.0), tint: LEVEL, at: (435.0, 250.0), w: 56.4, word: Word::Continue, size: 16.0, edge: false };
+pub const OK: Button = Button { act: Act::Go, cell: (6.0, 1.0), tint: LEVEL, at: (435.0, 250.0), w: 42.0, word: Word::Ok, size: 16.0, edge: false };
 
 struct Frame {
     open: AtomicBool,
@@ -193,6 +195,29 @@ pub fn lately(frame: u64, i: usize) -> bool {
     up(frame, i) || (closed != 0 && closed + 30 > frame)
 }
 
+/// The buttons as wide as their words in the other languages; one size for a
+/// memo's three, whichever of them are there.
+fn fitted(b: Button) -> Button {
+    if labels::english() {
+        return b;
+    }
+    let w = |word: Word, s: f32| label_width(word.text(), s) + 8.0;
+    let (size, w) = match b.word {
+        Word::Continue => {
+            let s = labels::size(16.0, &[(b.word, 80.0)]);
+            (s, w(b.word, s))
+        }
+        Word::Ok => return b,
+        _ => {
+            // Next's and Close's places are 54 apart: a little between them.
+            let apart = |s: f32| (w(Word::Next, s).max(42.0) + w(Word::Close, s).max(42.0)) / 2.0;
+            let s = labels::size_if(16.0, |s| apart(s) <= 47.3);
+            (s, if b.act == Act::Prev { w(b.word, s) } else { w(b.word, s).max(42.0) })
+        }
+    };
+    Button { size, w, ..b }
+}
+
 pub fn view(h: &Host, frame: u64) -> Option<View> {
     let mut v = View::new();
     v.fade = true;
@@ -216,5 +241,6 @@ pub fn view(h: &Host, frame: u64) -> Option<View> {
     } else {
         return None;
     }
+    v.buttons.iter_mut().for_each(|b| *b = fitted(*b));
     Some(v)
 }

@@ -26,6 +26,7 @@
 //! question's Yes.
 
 use crate::actions::{Act as Rail, Confirm};
+use crate::labels::Word;
 use crate::round::{self, Act, Button, Cmd, Nav, View, DIMMED, MENU};
 use crate::screens::{self, Screen};
 use crate::{Cpu, Host};
@@ -65,17 +66,17 @@ struct Page {
     screen: &'static Screen,
     kind: Kind,
     /// The right button's word.
-    go: &'static str,
+    go: Option<Word>,
 }
 
 const PAGES: [Page; 7] = [
-    Page { handler: 0xd1644, screen: &screens::SHOP_MENU, kind: Kind::Menu, go: "" },
-    Page { handler: 0xceb10, screen: &screens::SHOP_BUY, kind: Kind::List, go: "Buy" },
-    Page { handler: 0xd17ec, screen: &screens::SHOP_SELL, kind: Kind::List, go: "Sell" },
-    Page { handler: 0xd60e4, screen: &screens::SHOP_WEAPONS, kind: Kind::List, go: "Select" },
-    Page { handler: 0xda00c, screen: &screens::SHOP_UPGRADES, kind: Kind::Upgrades, go: "Tune up" },
-    Page { handler: 0xda72a, screen: &screens::SHOP_ASK, kind: Kind::Ask, go: "" },
-    Page { handler: 0xda79c, screen: &screens::SHOP_MESSAGE, kind: Kind::Message, go: "" },
+    Page { handler: 0xd1644, screen: &screens::SHOP_MENU, kind: Kind::Menu, go: None },
+    Page { handler: 0xceb10, screen: &screens::SHOP_BUY, kind: Kind::List, go: Some(Word::Buy) },
+    Page { handler: 0xd17ec, screen: &screens::SHOP_SELL, kind: Kind::List, go: Some(Word::Sell) },
+    Page { handler: 0xd60e4, screen: &screens::SHOP_WEAPONS, kind: Kind::List, go: Some(Word::Select) },
+    Page { handler: 0xda00c, screen: &screens::SHOP_UPGRADES, kind: Kind::Upgrades, go: Some(Word::TuneUp) },
+    Page { handler: 0xda72a, screen: &screens::SHOP_ASK, kind: Kind::Ask, go: None },
+    Page { handler: 0xda79c, screen: &screens::SHOP_MESSAGE, kind: Kind::Message, go: None },
 ];
 const WEAPONS: usize = 3;
 const UPGRADES: usize = 4;
@@ -402,10 +403,10 @@ pub fn own_box(frame: u64) -> bool {
     up(frame).is_some_and(|i| matches!(PAGES[i].kind, Kind::Menu | Kind::Ask))
 }
 
-fn right(word: &'static str) -> Button {
+fn right(word: Word) -> Button {
     let (cell, size) = match word {
-        "Select" => ((0.0, 0.0), 16.0),
-        "Tune up" => ((6.0, 3.0), 14.0),
+        Word::Select => ((0.0, 0.0), 16.0),
+        Word::TuneUp => ((6.0, 3.0), 14.0),
         _ => ((6.0, 3.0), 16.0),
     };
     Button { act: Act::Go, cell, tint: MENU, at: (457.0, 250.0), w: 42.0, word, size, edge: true }
@@ -421,9 +422,9 @@ pub fn view(h: &Host, frame: u64) -> Option<View> {
     let list = list_of(i, object);
     let mut v = View::new();
     let word = match p.kind {
-        Kind::Menu => "Leave",
-        Kind::Message => "Close",
-        _ => "Back",
+        Kind::Menu => Word::Leave,
+        Kind::Message => Word::Close,
+        _ => Word::Back,
     };
     v.buttons.push(round::x_left(word, if matches!(p.kind, Kind::Ask | Kind::Message) { DIMMED } else { MENU }));
     match p.kind {
@@ -442,7 +443,7 @@ pub fn view(h: &Host, frame: u64) -> Option<View> {
             let long = p.kind == Kind::List && rows > 3;
             let now = selected(h, list).filter(|&r| r < rows);
             if now.is_some() && (p.kind == Kind::List || can_upgrade(h, list)) {
-                v.buttons.push(right(p.go));
+                v.buttons.extend(p.go.map(right));
             }
             if rows > 1 {
                 v.rail.push(Rail::Move("ud"));
@@ -459,6 +460,8 @@ pub fn view(h: &Host, frame: u64) -> Option<View> {
         }
         Kind::Message => {}
     }
+    let words: Vec<_> = [Some(word), p.go].into_iter().flatten().map(|w| (w, round::ROOM)).collect();
+    round::pair(&mut v.buttons, &words);
     Some(v)
 }
 
@@ -479,7 +482,7 @@ mod tests {
 
     #[test]
     fn the_right_button() {
-        assert_eq!((right("Select").cell, right("Buy").cell), ((0.0, 0.0), (6.0, 3.0)));
-        assert_eq!((right("Tune up").size, right("Sell").size), (14.0, 16.0));
+        assert_eq!((right(Word::Select).cell, right(Word::Buy).cell), ((0.0, 0.0), (6.0, 3.0)));
+        assert_eq!((right(Word::TuneUp).size, right(Word::Sell).size), (14.0, 16.0));
     }
 }

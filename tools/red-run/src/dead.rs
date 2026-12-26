@@ -13,8 +13,9 @@
 
 use crate::actions::{Pad, Scheme};
 use crate::gfx::Ui;
+use crate::labels::{self, Word};
 use crate::screens::Btn;
-use crate::take::Low;
+use crate::take::{Low, ROOM, ROOM_ESC};
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -29,10 +30,13 @@ pub enum Act {
 }
 
 /// The buttons: what each does, its x centre, its look.
-const BUTTONS: [(Act, f32, Low); 2] = [
-    (Act::Retry, 188.0, Low { label: "Retry", key: "E", pad: Pad::Face("A"), cell: (3.0, 3.0), glow: false }),
-    (Act::Quit, 292.0, Low { label: "Quit", key: "Esc", pad: Pad::Face("B"), cell: (7.0, 2.0), glow: false }),
-];
+fn buttons() -> [(Act, f32, Low); 2] {
+    let size = labels::size(16.0, &[(Word::Retry, ROOM), (Word::Quit, ROOM_ESC)]);
+    [
+        (Act::Retry, 188.0, Low { word: Word::Retry, size, key: "E", pad: Pad::Face("A"), cell: (3.0, 3.0), glow: false }),
+        (Act::Quit, 292.0, Low { word: Word::Quit, size, key: "Esc", pad: Pad::Face("B"), cell: (7.0, 2.0), glow: false }),
+    ]
+}
 
 static OBJECT: AtomicU32 = AtomicU32::new(0);
 static OPEN: AtomicBool = AtomicBool::new(false);
@@ -116,7 +120,7 @@ pub fn set_hover(a: Option<Act>) {
 
 /// The button at a point: icon and plate together.
 pub fn at(scheme: Scheme, (x, y): (f32, f32)) -> Option<Act> {
-    BUTTONS
+    buttons()
         .iter()
         .find(|(_, cx, b)| {
             let r = b.target(*cx, scheme);
@@ -134,12 +138,12 @@ pub fn frame(now: f64, frame: u64, scheme: Scheme) -> (Vec<Ui>, Option<[f32; 4]>
     *g = ((if open { g.0 + step } else { g.0 - step }).clamp(0.0, 1.0), now);
     let mut ui = Vec::new();
     if g.0 > 0.0 {
-        for (_, cx, b) in &BUTTONS {
+        for (_, cx, b) in &buttons() {
             b.draw(&mut ui, *cx, scheme);
         }
     }
     let hover = HOVER.load(Relaxed);
-    let focus = BUTTONS.iter().find(|b| open && b.0 as u32 + 1 == hover).map(|(_, cx, b)| b.target(*cx, scheme));
+    let focus = buttons().iter().find(|b| open && b.0 as u32 + 1 == hover).map(|(_, cx, b)| b.target(*cx, scheme));
     (ui.into_iter().map(|u| u.faded(g.0)).collect(), focus)
 }
 
@@ -151,8 +155,8 @@ mod tests {
     fn buttons_where_the_mock_has_them() {
         let k = Scheme::Keyboard;
         let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1.5);
-        assert!(near(BUTTONS[0].2.target(188.0, k), [152.7, 236.0, 70.6, 72.0]), "{:?}", BUTTONS[0].2.target(188.0, k));
-        assert!(near(BUTTONS[1].2.target(292.0, k), [257.5, 236.0, 68.9, 72.0]), "{:?}", BUTTONS[1].2.target(292.0, k));
+        assert!(near(buttons()[0].2.target(188.0, k), [152.7, 236.0, 70.6, 72.0]), "{:?}", buttons()[0].2.target(188.0, k));
+        assert!(near(buttons()[1].2.target(292.0, k), [257.5, 236.0, 68.9, 72.0]), "{:?}", buttons()[1].2.target(292.0, k));
         assert_eq!(at(k, (188.0, 258.0)), Some(Act::Retry));
         assert_eq!(at(k, (292.0, 300.0)), Some(Act::Quit));
         // Between them, and the game's own places: nothing.
