@@ -280,8 +280,9 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
     game plays a sound by name with 0xa5160(`*(0x238d40)`, djb2 of the lowercased name, 0, 0); `sound.rs` queues
     the name and plays it on the game thread at the entry of the sound manager's per-step update 0xa509a (0xa5428 until 2026-12-20: issue 17).
     `RED_INPUTLOG=1` logs "sound NAME". The title's own buttons have no press sound (the game plays none).
-13. The aiming tutorial ("To enter aiming mode, ...", the key named since 2026-12-22) rings the aim button; its crosshair is
-    hidden, so an empty ring shows there for that tutorial.
+13. ~~An empty ring in the aiming tutorial~~: the hints lit touch buttons the port doesn't draw. That ring was hidden since
+    2026-12-13, but the knife's ring and four blue marks round the pad still pulsed. **Fixed 2026-12-26**: a hint lights
+    nothing (`tutorial.rs` `highlights`; `DEVELOPMENT.md`, 2026-12-26).
 14. In-level messages: only the locked-door message was checked (2026-12-14, `build/review-2026-12-12/after4/`).
     Other messages that use the same object (0xa9728 is also called from 0xa94cc) hide the
     prompt too; a message drawn by other code would not. The tutorial hints at the top are other code and leave

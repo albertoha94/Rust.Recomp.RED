@@ -251,7 +251,7 @@ pub unsafe fn filter(tex: u32, mode: u32, idx: &[u32], rotation: f32, mvp: &mut 
     }
     let glow = crate::textures::glow_tex();
     if glow != 0 && tex == glow {
-        // Drawn only round the action icon (and the aim tutorial's ring) at
+        // Drawn only round the action icon (the hints' rings are never lit: tutorial.rs) at
         // that spot: hidden there in gameplay from its first frame (the
         // action signal can lag the draw by a frame or two).
         if m != Mode::Gameplay && !take {

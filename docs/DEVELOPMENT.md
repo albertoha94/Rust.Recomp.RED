@@ -1437,3 +1437,32 @@ Data in Spanish (262), and Language's last row in French (340), Spanish (291), I
 
 - The box started on English whatever the language was. Now on the row of the texts loaded (`tutorial::language`, `screens::language_row`: the rows have the
   same order), the one the game draws in red.
+
+## 2026-12-26: blue marks round touch buttons that aren't there
+
+The user, at the first zombie: four blue marks pulsed where the touch pad was, and a ring at the knife. They came with the hints at the top.
+
+- **Cause:** a hint also lights touch controls. Its record (+0x1c of the hint) has a mask at +0x20: bit 0 the button at the action icon's place (action,
+  aim, fire), 4 the knife, 6 and 7 the pad's up and down marks, 8 and 9 left and right, 10 to 13 the four between them. The hints' panel (0xcbd5c) reads it
+  on every step with 0xfa12c and gives it to the HUD (0xdc60c -> 0xc1104), which shows or hides one pulsing picture a bit.
+- **What `hud.rs` missed:** the four marks between are a picture of their own, `cce14428d23199b1` (`PAD_ARC` is the straight ones), and the knife's ring is
+  the action glow, hidden only at (435, 194), not at the knife's (435, 113). Which hints lit what:
+
+  | Hint | Mask | Seen before |
+  |---|---|---|
+  | aim | 0x3fc0, all eight pad marks | the four between |
+  | put the knife away | 0x10 | the ring |
+  | move / turn | 0xc0 / 0x300 | nothing, hidden by `hud.rs` |
+  | door, ladder, edge, item, talk, windows, enter aim, fire, reload | 1 | nothing, hidden by `hud.rs` |
+  | a second "move", not met in play | 0x3c00 | the four between (switched on by the test) |
+  | "take the knife out", not met in play | 0x10 | never came up, the test's switch didn't show it either |
+
+- **Fix** (`tutorial.rs` `highlights`): the port answers 0 for 0xfa12c, what it gives while no hint is up. Not one frame is lit, on every device and in every
+  language. That function has one caller, so nothing else changes: the take screen gives the HUD its own mask, and the action icon's glow, the circles and
+  the pad come from other code. No picture is judged by its place, and no setup runs again.
+- **Test:** a hint is switched on by its byte +0x14, as the level's script does; the first zombie's scene starts at `firstencountercutscene01`
+  (5834, 1600, 400) in a new game.
+- **Checked** on Windows in hidden runs, the old and the new build with the same script, each hint in several phases of the pulse: English on keyboard and
+  Spanish with a controller. Old: the four marks and the knife's ring. New: none, and `RED_HUDLOG` has no draw of a lit pad mark or of the ring at the
+  knife. The hints' texts, the prompts (door, ladder, item, Struggle), the take screen with and without a hint, the radio and the phone look the same.
+- **Not met in a run:** the edge, talk and window hints (the same code), the timed circles, the Mac and the Deck.

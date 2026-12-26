@@ -27,6 +27,15 @@
 //! (player.rs), so those hints never ended: they went with the offer and came
 //! back at the next door or ladder. `acted` passes that event on to them.
 //!
+//! **The highlights.** A hint also lights up touch controls: its record's
+//! +0x20 has a bit for each of the HUD's pulsing pictures (0 the button at
+//! the action icon's place: action, aim or fire; 4 the knife; 6 to 13 the
+//! marks round the pad). The port draws none of those controls, so a ring or
+//! four blue marks pulsed round nothing (the user, 2026-12-26). `highlights`
+//! answers for the game that no control is to be lit, as it says itself while
+//! no hint is up. Only the hints ask there: the take screen lights its
+//! buttons by itself.
+//!
 //! A text's memory is never changed or given back once the game has seen it
 //! (it may keep the pointer): one block a text, language and device, made
 //! when first needed.
@@ -192,6 +201,19 @@ pub fn acted(h: &Host, c: &mut Cpu, ev: u32) {
     if t != 0 {
         crate::guest_call(c, SEND, &[ev, t, 0]);
     }
+}
+
+/// Which controls the hint on screen lights up, as bits: (*TUTORIAL). Its one
+/// caller, the hints' panel (0xcbdc8), hands them to the HUD on every step.
+const HIGHLIGHTS: u32 = 0xfa12c;
+
+pub fn hooks() -> [u32; 1] {
+    [HIGHLIGHTS]
+}
+
+/// The answer to give instead of the game's function at `addr`: no control.
+pub fn highlights(addr: u32) -> Option<u32> {
+    (addr == HIGHLIGHTS).then_some(0)
 }
 
 /// Game thread, once a step (UPDATE is sound.rs's hook).
@@ -479,6 +501,14 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The hints light no control, and nothing else is answered for the game.
+    #[test]
+    fn hints_light_nothing() {
+        assert_eq!(hooks().map(highlights), [Some(0)]);
+        // The hint's text, just after it, and the HUD's own switch, which the take screen uses too.
+        assert_eq!([0xfa138, 0xdc60c, 0xc1104, UPDATE].map(highlights), [None; 4]);
     }
 
     #[test]
