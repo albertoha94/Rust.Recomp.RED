@@ -1465,7 +1465,7 @@ The user, at the first zombie: four blue marks pulsed where the touch pad was, a
 - **Checked** on Windows in hidden runs, the old and the new build with the same script, each hint in several phases of the pulse: English on keyboard and
   Spanish with a controller. Old: the four marks and the knife's ring. New: none, and `RED_HUDLOG` has no draw of a lit pad mark or of the ring at the
   knife. The hints' texts, the prompts (door, ladder, item, Struggle), the take screen with and without a hint, the radio and the phone look the same.
-- **Not met in a run:** the edge, talk and window hints (the same code), the timed circles, the Mac and the Deck.
+- **Not met in a run:** the edge, talk and window hints (the same code) and the timed circles. The Mac and the Deck show no marks either (2026-12-27; the knife's ring: seen gone on the Deck only).
 
 ## 2026-12-26: the port's own labels in the game's language
 
@@ -1499,4 +1499,4 @@ achievement names stay English, what to do for them is translated. Spec, words a
 - Frame time: `labels` takes about 0.01 ms a frame (0.03 at most), 60 fps with both builds. The processor time of a whole run swings between 3 and 17 ms a frame with the display wait, in the old build too:
   time the code itself, not the process.
 
-**Not checked:** the Mac and the Deck (their font is measured by the unit tests only), real controllers. The action prompts (Struggle, Talk, Climb over, ...) were switched on by the test, not met in play.
+**The Mac and the Deck** (2026-12-27, hidden runs, simulated presses): the five languages fit in their font, the rows answer, the language changes without a restart, the frame rate holds. **Not checked:** real controllers, Gaming Mode. The action prompts (Struggle, Talk, Climb over, ...) were switched on by the test, not met in play.

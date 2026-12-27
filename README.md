@@ -51,6 +51,7 @@ it yet, please report what you find.
 | Steam Deck: in Desktop Mode, the keys and clicks Steam makes from the controller are ignored | ✅ Tested with simulated input. ⚠️ Not tested by hand |
 | macOS: Xbox One / Series controllers with a USB cable (macOS has no driver for them; the port brings its own). Bluetooth ones work without it | ⚠️ Built in, not tested with a real controller yet |
 | Prompts and controls picture for Xbox, PS5, Switch and Steam Deck controllers, following the device you use | ✅ Tested with simulated input. ⚠️ Not tested with each real controller |
+| The port's own labels (action bars, prompts, controls picture, Recomp settings, Achievements page) in the game's language: English, French, Italian, German and Spanish. Achievement names stay in English | ✅ Tested with keyboard and simulated controllers. ⚠️ Not read by native speakers |
 | Tutorial hints name the key or button to press on the device you use, in the game's five languages | ✅ Tested with simulated input. ⚠️ Not tested with each real controller; not read by native speakers |
 
 ### Menus and windows

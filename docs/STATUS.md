@@ -32,8 +32,8 @@ Day-by-day details: `DEVELOPMENT.md`.
 - **2026-12-21:** a Recomp settings page in Options, at the title and in the phone (full screen, graphics, sharpness, laser
   color, overall volume), kept in `settings.json`; Esc opens the phone; levels load about twice as fast. Tried by the user on Windows; checked in hidden runs on the Mac and the Deck.
 
-- **2026-12-26 (not released yet):** the port's own labels, pages, controls picture and achievement descriptions are in the game's language (French, Italian, German,
-  Spanish), with the game's own words where it has them; achievement names stay in English. One file has the words: `labels.rs`. Checked in hidden runs on Windows, not on the Mac or the Deck.
+- **2026-12-26 (in 1.3.6):** the port's own labels, pages, controls picture and achievement descriptions are in the game's language (French, Italian, German,
+  Spanish), with the game's own words where it has them; achievement names stay in English. One file has the words: `labels.rs`. Checked in hidden runs on Windows, the Mac and the Deck, with simulated controllers.
 
 A player has finished the story three times (their report, 2026-12-23, with a log from 1.2.3).
 
