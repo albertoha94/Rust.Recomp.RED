@@ -823,7 +823,10 @@ fn gameplay(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64, active: bool) 
     }
     let aim_pad = s.aim_held || s.knife_up || aiming;
     let (dx, dy) = if active { direction(s, aim_pad, now) } else { (0.0, 0.0) };
-    let moving = dx != 0.0 || dy != 0.0;
+    // Let go while the game's own move runs (a kick, a reload), and pushed
+    // again as it ends: held through it, Leon would stand still.
+    let rests = !aim_pad && crate::player::pad_rests(h);
+    let moving = !rests && (dx != 0.0 || dy != 0.0);
     let r = if aim_pad { AIM_STICK_RADIUS } else { STICK_RADIUS };
     let at = (STICK_CENTRE.0 + dx * r, STICK_CENTRE.1 + dy * r);
     // The finger goes down at the centre first (the game takes the first
@@ -1247,7 +1250,7 @@ fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
             }
             asked = Some(Cmd::Row(n));
         } else if let Some(by) = items_arrow(p).filter(|_| v.touch.is_some()) {
-            asked = Some(Cmd::Move(by, true));
+            asked = Some(Cmd::Move(by));
             s.arrow = Some((by, now + NAV_DELAY));
         }
     }
@@ -1255,16 +1258,17 @@ fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
         s.arrow = None;
     } else if let Some((by, at)) = s.arrow.filter(|a| now >= a.1) {
         if s.mouse_at.and_then(items_arrow) == Some(by) {
-            asked = Some(Cmd::Move(by, false));
+            asked = Some(Cmd::Move(by));
         }
         s.arrow = Some((by, at + NAV_REPEAT));
     }
     let wheel = std::mem::take(&mut s.wheel);
     if wheel != 0 && matches!(v.nav, Nav::Rows | Nav::Pages) && !own_box {
-        asked = Some(Cmd::Move(-wheel.signum(), false));
+        asked = Some(Cmd::Move(-wheel.signum()));
     }
-    // Directions: a press moves once, holding repeats (a memo: no repeat).
-    let dir = menu_dir(s);
+    // Directions: a press moves once, holding repeats (a memo: no repeat, and
+    // not what walks: it opens while the player still moves).
+    let dir = if v.nav == Nav::Turn { turn_dir(s) } else { menu_dir(s) };
     let fresh = dir != s.nav_dir;
     if dir == (0, 0) {
         s.nav_dir = dir;
@@ -1274,14 +1278,12 @@ fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
         s.cursor = false;
         match v.nav {
             Nav::Turn if fresh && dir.0 != 0 => asked = Some(Cmd::Act(if dir.0 > 0 { R::Next } else { R::Prev })),
-            Nav::Rows | Nav::Pages if dir.1 != 0 && !own_box => asked = Some(Cmd::Move(dir.1, fresh)),
+            Nav::Rows | Nav::Pages if dir.1 != 0 && !own_box => asked = Some(Cmd::Move(dir.1)),
             Nav::Rows | Nav::Grid => {
                 let to = if grid { crate::keypad::step(cur, dir) } else { (cur as i32 + dir.1).clamp(0, v.rows.len().max(1) as i32 - 1) as usize };
                 if to != cur {
                     set(to);
                     crate::sound::play(crate::sound::HIGHLIGHT);
-                } else if fresh && (grid || dir.1 != 0) {
-                    crate::sound::play(crate::sound::DUD);
                 }
             }
             _ => {}
@@ -1294,7 +1296,7 @@ fn round_screen(h: &mut Host, s: &mut State, frame: u64, now: f64) {
         let hit = pressed(s, which, on);
         if hit && v.nav == Nav::Pages {
             s.cursor = false;
-            asked = Some(Cmd::Move(by, true));
+            asked = Some(Cmd::Move(by));
         } else if hit && v.nav == Nav::Turn {
             // A memo's pages: Q / E, LB / RB, as its hints show.
             s.cursor = false;
@@ -1573,6 +1575,14 @@ fn menu_dir(s: &State) -> (i32, i32) {
     let x = (on(Button::DPadRight, K::Right, K::D) || sx > 0.6) as i32 - (on(Button::DPadLeft, K::Left, K::A) || sx < -0.6) as i32;
     let y = (on(Button::DPadDown, K::Down, K::S) || sy > 0.6) as i32 - (on(Button::DPadUp, K::Up, K::W) || sy < -0.6) as i32;
     (x, y)
+}
+
+/// The direction that turns a memo's pages: the arrows and the D-pad. W A S D
+/// and the left stick walk, and a memo opens in the middle of that: they turned
+/// pages unasked (the user, 2026-12-27).
+fn turn_dir(s: &State) -> (i32, i32) {
+    let on = |b: Button, k: K| down(s, &[k], &[b]) as i32;
+    (on(Button::DPadRight, K::Right) - on(Button::DPadLeft, K::Left), 0)
 }
 
 /// The next button from `cur` in direction (dx, dy): ahead of it, scored by
@@ -1878,7 +1888,7 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         s.focus = list.first().map(|b| b.name);
     }
     // The box moving makes the game's list sound (ui_highlight), as its
-    // own lists do (0xa6cae); a key press that can't move it, ui_dud.
+    // own lists do (0xa6cae); a press that can't move it makes none (sound.rs `DUD`).
     let was = s.focus;
     // The right stick moves the pointer (the OS cursor), from the box's
     // right end when it was hidden.
@@ -1986,7 +1996,6 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     } else if dir == (0, 0) {
         s.nav_dir = dir;
     } else if dir != s.nav_dir || now >= s.nav_next {
-        let fresh = dir != s.nav_dir;
         s.nav_next = now + if dir != s.nav_dir { NAV_DELAY } else { NAV_REPEAT };
         s.nav_dir = dir;
         s.cursor = false;
@@ -1995,25 +2004,21 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
             Some(_) => cur.filter(|_| dir.1 != 0).and_then(|b| jump(list, b.name, dir.1)),
             None => cur.and_then(|b| step(list, b.centre(), dir.0, dir.1)),
         };
-        // Items: the game's own selection moves, with its sounds (past an
-        // end its "can't" sound, once a press).
-        if items && dir.1 != 0 && (fresh || can_move(dir.1, &item_rows)) {
+        // Items: the game's own selection moves, with its sound (not asked past
+        // an end: that is its "can't" sound).
+        if items && dir.1 != 0 && can_move(dir.1, &item_rows) {
             log_input(|| format!("menu: items {}, frame {frame}", if dir.1 > 0 { "down" } else { "up" }));
             crate::phone::move_selection(dir.1);
         }
         // Settings: Left / Right on a slider move it a level.
         let slider = cur.filter(|_| dir.0 != 0 && scr.is_some_and(|x| x.adjust)).and_then(|b| crate::sliders::of(b.name));
-        let slid = slider.is_some_and(|i| crate::sliders::can_move(i, dir.0));
-        if let Some(i) = slider.filter(|_| slid) {
+        if let Some(i) = slider.filter(|&i| crate::sliders::can_move(i, dir.0)) {
             crate::sliders::move_by(i, dir.0);
         }
         s.focus = match (next, cur) {
             (Some(b), _) | (None, Some(b)) => Some(b.name),
             (None, None) => list.iter().find(|b| crate::screens::enabled(b)).map(|b| b.name),
         };
-        if s.focus == was && fresh && !slid && !(items && dir.1 != 0 && item_rows.count > 0) {
-            crate::sound::play(crate::sound::DUD);
-        }
     }
     // A save list's Q / E, LB / RB: five rows, to its ends.
     let long = saves.is_some() && list.len() > crate::menus::SHOWN;
@@ -2023,12 +2028,9 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
         for (on, which, by) in [(up, "page back", -1), (dn, "page on", 1)] {
             if pressed(s, which, on) && long {
                 s.cursor = false;
-                match s.focus.and_then(|n| jump(list, n, by * crate::menus::SHOWN as i32)) {
-                    Some(b) => {
-                        log_input(|| format!("menu: page to {}, frame {frame}", b.name));
-                        s.focus = Some(b.name);
-                    }
-                    None => crate::sound::play(crate::sound::DUD),
+                if let Some(b) = s.focus.and_then(|n| jump(list, n, by * crate::menus::SHOWN as i32)) {
+                    log_input(|| format!("menu: page to {}, frame {frame}", b.name));
+                    s.focus = Some(b.name);
                 }
             }
         }
@@ -2067,9 +2069,6 @@ fn menu(h: &mut Host, c: &mut Cpu, s: &mut State, frame: u64) {
     let confirm = down(s, confirm_keys(shown), &[Button::A]);
     if pressed(s, "confirm", confirm) {
         s.cursor = false;
-        if items && !keys && item_rows.count == 0 {
-            crate::sound::play(crate::sound::DUD);
-        }
         // A cutscene: only while the game's skip arrow is up (no Next / Skip
         // when Leon takes the radio out, for one).
         let target = cur.filter(|_| !keys).or(scr.and_then(|x| x.next)).filter(|_| kind != Some(Kind::Story) || story_arrow);
@@ -2245,13 +2244,9 @@ fn achievements_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer:
     if back || on {
         by = if on { page::SHOWN } else { -page::SHOWN };
     }
-    if by != 0 {
-        if page::scroll_to(page::top() + by) {
-            log_input(|| format!("menu: achievements from {}, frame {frame}", page::top() + 1));
-            crate::sound::play(crate::sound::HIGHLIGHT);
-        } else if fresh || back || on {
-            crate::sound::play(crate::sound::DUD);
-        }
+    if by != 0 && page::scroll_to(page::top() + by) {
+        log_input(|| format!("menu: achievements from {}, frame {frame}", page::top() + 1));
+        crate::sound::play(crate::sound::HIGHLIGHT);
     }
     let leave = down(s, &[K::Escape, K::Backspace], &[Button::B]);
     if pressed(s, "back", leave) | std::mem::take(&mut s.right_click) {
@@ -2350,7 +2345,7 @@ fn recomp_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool)
         s.page.spent = true;
     }
     let was = s.page.sel;
-    let (mut leave, mut reset, mut dud) = (false, false, false);
+    let (mut leave, mut reset) = (false, false);
     // A row to another value, and whether that was a press (not held on).
     let mut to: Option<(usize, i32, bool)> = None;
     // The pointer over a row that can be changed (only while it moves).
@@ -2364,9 +2359,8 @@ fn recomp_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool)
     if fresh || (y != 0 && now >= s.nav_next) {
         s.nav_next = now + if fresh { NAV_DELAY } else { NAV_REPEAT };
         s.cursor = false;
-        match s.page.sel.and_then(|r| view.next(r, y)) {
-            Some(r) => s.page.sel = Some(r),
-            None => dud = fresh,
+        if let Some(r) = s.page.sel.and_then(|r| view.next(r, y)) {
+            s.page.sel = Some(r);
         }
     }
     s.nav_dir = (0, y);
@@ -2378,8 +2372,6 @@ fn recomp_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool)
         s.cursor = false;
         if r != RESET {
             to = Some((r, view.stepped(r, x), fresh));
-        } else {
-            dud = true;
         }
     }
     let notches = std::mem::take(&mut s.wheel);
@@ -2398,7 +2390,7 @@ fn recomp_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool)
     if let Some(p) = s.page.press.take().or(under) {
         match page::row_at(p, phone) {
             None => leave = true,
-            Some(r) if !view.enabled(r) => dud = true,
+            Some(r) if !view.enabled(r) => {}
             Some(r) => {
                 s.page.sel = Some(r);
                 match page::part_at(r, p, phone) {
@@ -2437,9 +2429,7 @@ fn recomp_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool)
         s.page.sel = view.first();
         s.page.spent = true;
     } else if let Some((r, v, press)) = to {
-        if v == view.values[r] {
-            dud |= press;
-        } else if choose(h, settings::KEYS[r], v, now) {
+        if v != view.values[r] && choose(h, settings::KEYS[r], v, now) {
             log_input(|| format!("menu: {:?} {v}, frame {frame}", settings::KEYS[r]));
             if r == 0 {
                 crate::sound::play(crate::sound::SELECT);
@@ -2448,9 +2438,6 @@ fn recomp_page(h: &mut Host, s: &mut State, frame: u64, now: f64, pointer: bool)
                 crate::sound::play(crate::sound::HIGHLIGHT);
             }
         }
-    }
-    if dud {
-        crate::sound::play(crate::sound::DUD);
     }
     // Tab (Y, Start) closes the phone, as on the game's own Settings.
     let shut = phone && {
@@ -3171,6 +3158,20 @@ mod tests {
         let (back, on) = page_keys(Nav::Turn);
         assert!(back.contains(&K::Q) && on.contains(&K::E));
         assert!(confirm_keys(crate::round::View::new().confirm).contains(&K::E));
+    }
+
+    /// What walks turns no page of a memo; the arrows and the D-pad do.
+    #[test]
+    fn walking_turns_no_memo_page() {
+        let mut s = State::default();
+        s.keys.extend([K::D, K::W]);
+        assert_ne!(menu_dir(&s), (0, 0));
+        assert_eq!(turn_dir(&s), (0, 0));
+        s.keys.insert(K::Right);
+        assert_eq!(turn_dir(&s), (1, 0));
+        let mut s = State::default();
+        s.pad.insert(Button::DPadLeft);
+        assert_eq!(turn_dir(&s), (-1, 0));
     }
 
     /// The press that chose "Equip" doesn't turn the page it leads to, held or

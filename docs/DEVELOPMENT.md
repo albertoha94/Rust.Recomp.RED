@@ -1500,3 +1500,30 @@ achievement names stay English, what to do for them is translated. Spec, words a
   time the code itself, not the process.
 
 **The Mac and the Deck** (2026-12-27, hidden runs, simulated presses): the five languages fit in their font, the rows answer, the language changes without a restart, the frame rate holds. **Not checked:** real controllers, Gaming Mode. The action prompts (Struggle, Talk, Climb over, ...) were switched on by the test, not met in play.
+
+## 2026-12-27: reload and doors while walking, and no freeze after a kicked door
+
+The user, playing 1.3.6 with the keyboard, reported four things. Two are fixed, two could not be reproduced; the doors were found on the way.
+
+- **Reload with the weapon down did nothing while walking forward.** `0xe363c` passed its checks (the log said "reload") but with the weapon down it only sets an
+  animation parameter (`0x9a7ec`), and the animation of walking forward passes it by. Standing, turning (A), backing (S) and aiming it worked. Now `player.rs` `reload_now` asks
+  each step until the reload has started (30 steps at most) and the control pad rests meanwhile. "reload" is logged when it starts. Full clip or no ammunition: nothing, and
+  Leon keeps walking.
+- **Leon stood still after kicking a door, sometimes.** The kick is the game's: 34 steps (0.55 s) with `P+0x1e8` = 0, unchanged. A direction already held as it ended was
+  lost: he stood until the key was pressed again. The same after a door opened without a kick. The game wants a new push, some steps after its own move: 3 steps were too few,
+  6 enough. Now the pad rests while the game's own move runs (`P+0x114` and `P+0x124` both 0) and 8 steps longer (`REST_STEPS`). He walks 10 steps after the kick. Not after aiming or the
+  knife (they never lost it). Cost: backing up through a reload goes on 9 steps later than before.
+- **Not reproduced: no Take prompt unless standing still.** The offer was logged on every step: it never dropped within reach while walking, turning, backing, passing 300 units to
+  the side or pushing into a wall behind the item. A zombie's money the same.
+- **Not reproduced: moving closes the take screen.** W A S D, arrows, Shift, stick and D-pad, held or pressed anew at 0 to 40 frames after E, real Windows key messages with auto-repeat: it stays. Only a
+  second E closes it, also 0.2 s after the first. The game's own way to accept there is event 0x8001 with code 4 (`0xcb508`); it never came.
+- **E / A did nothing at a door with a direction held** (W, W+A, W+D, S, the pad's stick): "interact done", but the door stayed shut. `0xe53c4` asks for the opening through the same
+  `0x9a7ec` (a flag in Leon's animation table) and the walking animation drops it. Now, once the game took the action, `player.rs` `opening` repeats that flag only, never the action, with the pad at rest, until
+  the opening starts (4 or 5 frames; 30 steps at most), and gives up if Leon can't act or is at another object. He walks on about 12 frames after the opening ends. A kick still takes its own press.
+- **Which actions ask that way:** the object gives the id of an animation (its virtual +0x68), `0xa7284` finds its entry in `[P+0x6c]`. In chapter 2's table only `DoorNormal` and `DoorKick` are requests; the windows, climbs and drops
+  are scripted moves (entry +8, `0xa7758`), which start whatever Leon does. Items, talk, Enter and a locked door's message give no id: nothing changes for them, no pause.
+- **A document's page:** A / D and the left stick turned its pages (not in its hints), so a page went by when one was picked up on the move. Now only Q / E, the arrows, LB / RB and the D-pad
+  do (`input.rs` `turn_dir`). A note read in the phone keeps A / D: nobody walks there. Moving never closed a document, on the last page neither.
+- **Test pitfalls:** an item moved by writing its place is not offered anywhere (its volume stays). A scene that starts during a walk looks like a missing prompt: check for "out of gameplay".
+- **The "can't" sound (`ui_dud`) is for play only** (the user, 2026-12-27: W A S D at the logos played it): the port played it on every screen when a press could not move the box, turn a page or
+  change a value. Now no menu does; an aim held back at an action icon and a missed timed circle still do. The phone's item list isn't asked to move past its ends (the game would play it).

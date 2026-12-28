@@ -183,8 +183,8 @@ impl View {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cmd {
     Act(Act),
-    /// Along the list, by rows (`true`: a new press, not a held key).
-    Move(i32, bool),
+    /// Along the list, by rows.
+    Move(i32),
     /// Chooses row `n` (the keypad: presses that key).
     Row(usize),
 }

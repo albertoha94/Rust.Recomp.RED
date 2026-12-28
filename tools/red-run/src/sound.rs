@@ -34,6 +34,8 @@ const PLAY: u32 = 0xa5160;
 const MANAGER: u32 = 0x238d40;
 
 pub const HIGHLIGHT: &str = "ui_highlight";
+/// "Can't": in play only (an aim held back, a timed circle missed). No menu
+/// plays it (the user, 2026-12-27: heard at the logos on W A S D).
 pub const DUD: &str = "ui_dud";
 pub const SELECT: &str = "ui_select";
 pub const BACK: &str = "ui_back";

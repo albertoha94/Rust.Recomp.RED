@@ -287,14 +287,12 @@ fn act(h: &Host, c: &mut Cpu, i: usize, object: u32, msg: u32, rows: usize, cmd:
     let list = list_of(i, object);
     let vt = h.rd32(object);
     match cmd {
-        Cmd::Move(by, fresh) => {
+        Cmd::Move(by) => {
             let Some(now) = selected(h, list).filter(|_| rows > 0) else { return false };
             let to = along(now, by, rows);
             if to != now {
                 select(h, c, i, object, msg, to);
                 crate::sound::play(crate::sound::HIGHLIGHT);
-            } else if fresh {
-                crate::sound::play(crate::sound::DUD);
             }
             false
         }
@@ -307,7 +305,6 @@ fn act(h: &Host, c: &mut Cpu, i: usize, object: u32, msg: u32, rows: usize, cmd:
         }
         Cmd::Row(r) if r < rows && matches!(kind, Kind::Menu | Kind::Ask) => {
             if crate::guest_call(c, CAN_CHOOSE, &[list, r as u32]) == 0 {
-                crate::sound::play(crate::sound::DUD);
                 return false;
             }
             STATE.lock().unwrap().focus = r;

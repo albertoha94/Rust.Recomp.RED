@@ -85,7 +85,7 @@ has the focus; losing the focus in gameplay opens the phone, the game's pause):
 | Save lists (Load Game): five rows | Q / E (also Page Up / Down; wheel, drag) | LB / RB |
 | Merchant: move, a page (Buy, Sell, weapon list), $ / hand, back | Up / Down (wheel), Page Up / Down (three rows, not shown), E / Enter / Space, Esc / Backspace / right click | D-pad / stick, LB / RB, A, B |
 | Security keypad: type, press the key in the box, clear, leave | 0-9 * # (also the numpad), E / Enter / Space, Backspace, Esc / right click | D-pad + A, A, X (Switch Y), B |
-| Memo: pages, close | Left / Right, Esc / Backspace / right click | D-pad / stick, B |
+| Memo: pages, close | Q / E, Left / Right (not A / D), Esc / Backspace / right click | LB / RB, D-pad (not the stick), B |
 | Recomp settings: change, switch / Reset, back | Left / Right (click, wheel, drag), E / Enter / Space, Esc / Backspace / right click | D-pad / stick, A, B |
 | Chapter end and unlock notices: continue; Credits: skip | E / Enter / Space; Esc / Backspace / right click | A; B |
 | Phone (open and close; the game's pause); its pages | Tab, Esc; Q / E | Y, Start (Switch: X); LB / RB |
@@ -105,7 +105,7 @@ minutes): near a door, a ladder, a raised edge, a window..., the game shows its 
 0x2f40e92f67708114 and others, one per action) in the aim button's place (435, 194), and a touch there does the
 action (a second one while a door swings kicks it). The port knows it from game code: 0xcb910 (state 3 of the
 HUD's action-button state machine 0xcb8ca) runs every step while the icon is up (`gamestate::action`). E / A
-then do the action by the game's own call (0xe53c4, `player.rs`, 2026-12-14; a grab's Struggle and the kick still
+then do the action by the game's own call (0xe53c4, `player.rs`, 2026-12-14; a door opens with a direction held too, 2026-12-27; a grab's Struggle and the kick still
 tap (435, 192)). With the aim held or the knife out only Struggle counts (2026-12-24, issue #3). Take: an item counts for 0.25 s after its offer ended and, within 45 cm, whichever way Leon faces
 (the game: in its volume, about 65 cm, and within 45 degrees of its centre). **Centred prompt (mock 7, approved 2026-12-13, `interact.rs`):** the game's right-edge icon
 and glow are hidden for drawing (hud.rs); the port draws the game's icon cell 44 x 44 at (240, 258) with the
@@ -132,7 +132,7 @@ during this frame, or stepped in the last 3 frames with the byte still set; gfx.
 draw time with it (exact on the message's first and last frames), input.rs hides the fade. E / A are unchanged:
 pressed while the message is up they tap the icon and the game re-opens the message (timer restarts), as a touch
 does; the game has no close-on-tap for it.
-Reload (2026-12-14): R / X call 0xe363c, what the game's shake calls. Fired empty, the gun also reloads by itself.
+Reload (2026-12-14): R / X call 0xe363c, what the game's shake calls. Walking too: the control pad rests until it starts (2026-12-27). Fired empty, the gun also reloads by itself.
 
 **The HUD** (`hud.rs`): in gameplay the pad (ring, centre, its four glowing arcs: textures found by hash, hidden
 only where the pad sits) and the walk / aim / fire / knife buttons (cells of the HUD icon sheet, at x > 390) are
@@ -277,8 +277,8 @@ The older ones (`RED_TRACE_FN`, `RED_GLERR`, `RED_TEXLOG`, `RED_WATCH`, `--watch
     (`build/review-2026-12-12/after6/`). The other port overlays over gameplay don't cover it: the scheme notice
     is top-left, the quit dialog is on the title only.
 12. **Menu sounds (done 2026-12-13)**: the port's box plays the game's own list sounds: `ui_highlight` when it
-    moves (keys, D-pad, stick, mouse hover; every screen table) and `ui_dud` when a fresh key press can't move it,
-    as the game's lists do (0xa6cae; list+0x20 / +0x24, set by 0xa6d40). The quit dialog: `ui_highlight` between
+    moves (keys, D-pad, stick, mouse hover; every screen table), as the game's lists do; a press that can't move it is silent
+    (`ui_dud` until 2026-12-27; now in play only: an aim held back, a circle missed) (0xa6cae; list+0x20 / +0x24, set by 0xa6d40). The quit dialog: `ui_highlight` between
     Yes / No, `ui_back` on No, `ui_select` on Yes (the game now quits after the 0.2 s fade, so it is heard). The
     game plays a sound by name with 0xa5160(`*(0x238d40)`, djb2 of the lowercased name, 0, 0); `sound.rs` queues
     the name and plays it on the game thread at the entry of the sound manager's per-step update 0xa509a (0xa5428 until 2026-12-20: issue 17).

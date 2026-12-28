@@ -139,7 +139,6 @@ fn memo_step(h: &Host, c: &mut Cpu, object: u32, msg: u32, cmds: Vec<Cmd>) {
                 crate::guest_call(c, PREV_PAGE, &[object + 0xb8]);
                 crate::sound::play(crate::sound::HIGHLIGHT);
             }
-            Cmd::Act(Act::Next | Act::Prev) => crate::sound::play(crate::sound::DUD),
             _ => {}
         }
     }

@@ -147,7 +147,7 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
 | "Results" (Mercenary): retry / scores | E, Enter, Space / Esc, Backspace, right click | A / B | Cross / Circle | A / B | A / B |
 | Merchant: move / a page / buy, sell, tune up, select / back | arrows, W S, wheel / Page Up, Page Down (lists: three rows, not shown) / E, Enter, Space / Esc, Backspace, right click | D-pad, stick / LB RB / A / B | D-pad, stick / L1 R1 / Cross / Circle | D-pad, stick / L R / A / B | D-pad, stick / LB RB / A / B |
 | Security keypad: move / press / clear / leave | arrows; digits (both rows, * and #) type / E, Enter, Space / Backspace / Esc, right click | D-pad, stick / A / X / B | D-pad, stick / Cross / Square / Circle | D-pad, stick / A / Y (left) / B | D-pad, stick / A / X / B |
-| Memo (buttons in one row at the bottom): previous, next page / close | Left, Right, A, D / Esc, Backspace, right click | D-pad, stick / B | D-pad, stick / Circle | D-pad, stick / B | D-pad, stick / B |
+| Memo (buttons in one row at the bottom): previous, next page / close (what walks, A D and the stick, does nothing: the user, 2026-12-27) | Q, E, Left, Right / Esc, Backspace, right click | LB RB, D-pad / B | L1 R1, D-pad / Circle | L R, D-pad / B | L1 R1, D-pad / B |
 | Chapter end, unlock notices: continue | E, Enter, Space | A | Cross | A | A |
 | Message window in a level: OK | E, Enter, Space, Esc, right click, click on the button | A, B | Cross, Circle | A, B | A, B |
 | Credits: skip | Esc, Backspace, right click | B | Circle | B | B |

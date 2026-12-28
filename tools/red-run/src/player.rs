@@ -16,7 +16,9 @@
 //! `accelerometerReload...`) and call 0xe363c(P), which reloads if the clip
 //! has room and there is ammunition. Event 0x8000 with code 4 (a button the
 //! iOS version never shows) calls the same function. The port calls it too,
-//! in the same two states.
+//! in the same two states. With the weapon down 0xe363c only asks for the
+//! animation (0x9a7ec), and the one of walking forward passes that by: the
+//! control pad rests until it has started (`pad_rests`, 2026-12-27).
 
 //! **E / A (Interact).** The game gathers the object in reach every step
 //! (`P + 0x1ec`, event 0x800d) and a touch on the action icon does it
@@ -130,6 +132,27 @@ fn near_direction(dx: i32, dz: i32, yaw: i32) -> Option<(i32, i32)> {
 }
 
 static RELOAD: AtomicBool = AtomicBool::new(false);
+/// Steps the control pad still rests after the game's own move.
+static REST_LEFT: AtomicU32 = AtomicU32::new(0);
+/// A push within the first steps after the move is lost (3 were too few, 6
+/// enough after a kick, 2026-12-27).
+const REST_STEPS: u32 = 8;
+/// Steps left for a reload asked for while walking to start (0: none asked).
+static RELOAD_LEFT: AtomicU32 = AtomicU32::new(0);
+/// How long either is tried: it starts within a few steps of the stick at rest.
+const RELOAD_STEPS: u32 = 30;
+/// The same for an action that starts with an animation of Leon's (a door):
+/// steps left, the object, its animation's request.
+static OPENING_LEFT: AtomicU32 = AtomicU32::new(0);
+static OPENING: AtomicU32 = AtomicU32::new(0);
+static OPENING_REQUEST: AtomicU32 = AtomicU32::new(0);
+/// Asks for an animation: (P+0x20's table, the request's number, 1), a write
+/// of the number's flag; Leon's next animation step takes it or drops it.
+const REQUEST: u32 = 0x9a7ec;
+const REQUESTS: u32 = 0x4e4;
+/// The entry (+4 u16 the request, +8 a scripted move instead) of an action's
+/// animation, by the id the object gives (its virtual +0x68, 0: none).
+const ACTION_ENTRY: u32 = 0xa7284;
 /// A quick turn was asked for (quickturn.rs).
 static TURN: AtomicBool = AtomicBool::new(false);
 /// A quick step asked for (11 forward, 12 back, 13 left, 14 right; 0 none).
@@ -144,6 +167,39 @@ static DRAW_ONLY: AtomicBool = AtomicBool::new(false);
 pub fn player(h: &Host) -> u32 {
     let holder = h.rd32(HOLDER);
     if holder == 0 { 0 } else { h.rd32(holder + 0x1c) }
+}
+
+/// What the player is in: the game's own move (a door opened, a kick, a
+/// reload with the weapon down): neither walking nor weapon up.
+fn own_move(walking: bool, weapon_up: bool) -> bool {
+    !walking && !weapon_up
+}
+
+/// The control pad is to be let go, whatever is held. The game starts to walk
+/// at a push of the pad only: one held through its own move (a kicked door)
+/// left Leon standing until it was let go (the user, 2026-12-27). And while
+/// he walks it starts no reload and opens no door.
+pub fn pad_rests(h: &Host) -> bool {
+    let p = player(h);
+    p != 0 && (RELOAD_LEFT.load(Relaxed) != 0 || OPENING_LEFT.load(Relaxed) != 0 || REST_LEFT.load(Relaxed) != 0 || own_move(h.rd8(p + WALKING) != 0, h.rd8(p + WEAPON_UP) != 0))
+}
+
+/// One step of a reload asked for while walking: the steps left after it, and
+/// whether it started (the game left its walking state for it).
+fn reload_step(left: u32, own_move: bool, can: bool) -> (u32, bool) {
+    if left != 0 && own_move {
+        (0, true)
+    } else if can {
+        (left.saturating_sub(1), false)
+    } else {
+        (0, false)
+    }
+}
+
+/// One step of an action whose animation was asked for while walking: the
+/// steps left. Over when it started, Leon can't act, or he left the object.
+fn opening_step(left: u32, own_move: bool, can: bool, in_reach: bool) -> u32 {
+    if own_move || !can || !in_reach { 0 } else { left.saturating_sub(1) }
 }
 
 /// Reload was pressed.
@@ -222,19 +278,64 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32) {
         crate::guest_call(c, GESTURE, &[0, step]);
         crate::input::log_line(&format!("quick step {step}"));
     }
+    opening(h, c, p);
     interact(h, c, p);
     if DRAW_ONLY.load(Relaxed) && h.rd8(p + SLASH_NEXT) != 0 {
         h.wr8(p + SLASH_NEXT, 0);
         crate::input::log_line("knife: the slash after the draw dropped");
     }
-    if reload && (h.rd8(p + WALKING) != 0 || h.rd8(p + WEAPON_UP) != 0) && crate::guest_call(c, CAN_ACT, &[p]) != 0 {
-        // What 0xe363c itself checks first: room in the clip, and ammunition.
-        let (items, weapon) = (h.rd32(ITEMS), h.rd32(p + WEAPON));
-        let does = RELOAD_CHECKS.iter().all(|&f| crate::guest_call(c, f, &[items, weapon]) != 0);
+    let own = own_move(h.rd8(p + WALKING) != 0, h.rd8(p + WEAPON_UP) != 0);
+    REST_LEFT.store(if own { REST_STEPS } else { REST_LEFT.load(Relaxed).saturating_sub(1) }, Relaxed);
+    reload_now(h, c, p, reload);
+}
+
+/// Reloads if asked to. With the weapon up the game does it at once; walking,
+/// it only does once the pad is at rest (`pad_rests`), so it is asked for each
+/// step until it starts.
+fn reload_now(h: &Host, c: &mut Cpu, p: u32, asked: bool) {
+    let (walking, up) = (h.rd8(p + WALKING) != 0, h.rd8(p + WEAPON_UP) != 0);
+    let left = if asked && walking && !up { RELOAD_STEPS } else { RELOAD_LEFT.load(Relaxed) };
+    if left == 0 && !(asked && up) {
+        return;
+    }
+    // What 0xe363c itself checks first: room in the clip, and ammunition.
+    let (items, weapon) = (h.rd32(ITEMS), h.rd32(p + WEAPON));
+    let can = crate::guest_call(c, CAN_ACT, &[p]) != 0 && RELOAD_CHECKS.iter().all(|&f| crate::guest_call(c, f, &[items, weapon]) != 0);
+    let (left, started) = if up { (0, asked && can) } else { reload_step(left, own_move(walking, up), can) };
+    RELOAD_LEFT.store(left, Relaxed);
+    if left != 0 || (up && started) {
         crate::guest_call(c, RELOAD_FN, &[p]);
-        if does {
-            crate::input::log_line("reload");
-        }
+    }
+    if started {
+        crate::input::log_line("reload");
+    }
+}
+
+/// The animation the object's action asks for: its request's number, as
+/// 0xe53c4 finds it. None: the action needs none (an item, a message, a talk),
+/// or it is a scripted move (0xa7758), which starts whatever Leon does.
+fn animation(h: &Host, c: &mut Cpu, p: u32, o: u32) -> Option<u32> {
+    let id = crate::guest_call(c, h.rd32(h.rd32(o) + 0x68), &[o]);
+    let entry = if id != 0 { crate::guest_call(c, ACTION_ENTRY, &[h.rd32(p + 0x6c), id]) } else { 0 };
+    (entry != 0 && h.rd32(entry + 8) == 0).then(|| h.rd16(entry + 4) as u32)
+}
+
+/// A door's action done while Leon walks forward: his walking animation drops
+/// the request for the opening, so only that is asked again (never the action),
+/// with the pad at rest, until it starts.
+fn opening(h: &Host, c: &mut Cpu, p: u32) {
+    let left = OPENING_LEFT.load(Relaxed);
+    if left == 0 {
+        return;
+    }
+    let own = own_move(h.rd8(p + WALKING) != 0, h.rd8(p + WEAPON_UP) != 0);
+    let can = h.rd8(p + WEAPON_UP) == 0 && crate::guest_call(c, CAN_ACT, &[p]) != 0;
+    let left = opening_step(left, own, can, h.rd32(p + IN_REACH) == OPENING.load(Relaxed));
+    OPENING_LEFT.store(left, Relaxed);
+    if left != 0 {
+        crate::guest_call(c, REQUEST, &[h.rd32(p + 0x20) + REQUESTS, OPENING_REQUEST.load(Relaxed), 1]);
+    } else {
+        crate::input::log_line(if own { "opening started" } else { "opening given up" });
     }
 }
 
@@ -260,6 +361,8 @@ fn interact(h: &Host, c: &mut Cpu, p: u32) {
     // whether it can still be done).
     let was = h.rd32(p + IN_REACH);
     h.wr32(p + IN_REACH, o);
+    let walking = h.rd8(p + WALKING) != 0 && h.rd8(p + WEAPON_UP) == 0;
+    let request = if walking { animation(h, c, p, o) } else { None };
     // The action event: +4 its kind, +0x10 the button (0: the action).
     let sp = c.r[13];
     let ev = sp - 0x20;
@@ -279,6 +382,11 @@ fn interact(h: &Host, c: &mut Cpu, p: u32) {
     if done {
         DONE.store(true, Relaxed);
         ITEM.store(0, Relaxed);
+        if let Some(r) = request {
+            OPENING.store(o, Relaxed);
+            OPENING_REQUEST.store(r, Relaxed);
+            OPENING_LEFT.store(RELOAD_STEPS, Relaxed);
+        }
     }
     crate::input::log_line(if done { "interact done" } else { "interact refused" });
 }
@@ -297,6 +405,36 @@ mod tests {
         // Out of NEAR: the game's own angle.
         assert_eq!(near_direction(0, 500, 0), None);
         assert_eq!(near_direction(400, 400, 0), None);
+    }
+
+    #[test]
+    fn a_reload_while_walking_is_asked_for_until_it_starts() {
+        // Still walking: asked again, for so many steps.
+        assert_eq!(reload_step(RELOAD_STEPS, false, true), (RELOAD_STEPS - 1, false));
+        assert_eq!(reload_step(1, false, true), (0, false));
+        // The game's own move: it started, nothing more is asked.
+        assert_eq!(reload_step(20, true, true), (0, true));
+        // A full clip, no ammunition, or a grab: given up at once.
+        assert_eq!(reload_step(RELOAD_STEPS, false, false), (0, false));
+        assert_eq!(reload_step(0, false, true), (0, false));
+        assert_eq!(reload_step(0, true, true), (0, false));
+    }
+
+    #[test]
+    fn a_door_is_asked_for_until_it_opens() {
+        // Still walking: again, for so many steps, then the pad comes back.
+        assert_eq!(opening_step(RELOAD_STEPS, false, true, true), RELOAD_STEPS - 1);
+        assert_eq!(opening_step(1, false, true, true), 0);
+        // It started; a scene or a grab came; Leon is at another object.
+        assert_eq!(opening_step(20, true, true, true), 0);
+        assert_eq!(opening_step(20, false, false, true), 0);
+        assert_eq!(opening_step(20, false, true, false), 0);
+    }
+
+    #[test]
+    fn the_pad_rests_in_the_games_own_moves_only() {
+        assert!(own_move(false, false));
+        assert!(!own_move(true, false) && !own_move(false, true) && !own_move(true, true));
     }
 
     #[test]

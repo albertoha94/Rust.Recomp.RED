@@ -106,8 +106,6 @@ pub fn step_map(h: &Host, c: &mut Cpu, page: u32) {
             crate::guest_call(c, FLOOR_SHOWN, &[page]);
             sound::play(sound::SELECT);
             crate::input::log_line(&format!("map: floor {} of {n}", floors(h, page).0 + 1));
-        } else {
-            sound::play(sound::DUD);
         }
     }
     let way = (f32::from_bits(WAY[0].load(Relaxed)), f32::from_bits(WAY[1].load(Relaxed)));
@@ -151,8 +149,6 @@ pub fn step_note(h: &Host, c: &mut Cpu, page: u32) {
         crate::guest_call(c, if by > 0 { NEXT_PAGE } else { PREV_PAGE }, &[page + 0x14]);
         sound::play(sound::HIGHLIGHT);
         crate::input::log_line(&format!("note: page {} of {n}", pages(h, page).0 + 1));
-    } else {
-        sound::play(sound::DUD);
     }
 }
 
