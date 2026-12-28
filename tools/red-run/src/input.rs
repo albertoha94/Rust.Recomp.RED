@@ -600,17 +600,34 @@ impl State {
         self.stale_rt = self.rt > TRIGGER_OFF;
     }
 
+    /// Into play: what is held does nothing until pressed again, but the keys
+    /// that walk go on, as the stick does. A climb, a drop or a jump leaves
+    /// play for a moment, and Leon stood still after it with W held (the
+    /// testers, 2026-12-27). Out of the phone neither goes on.
+    fn into_play(&mut self, from_phone: bool) {
+        self.all_stale();
+        if from_phone {
+            self.stale_stick = dead_zone(self.stick) != (0.0, 0.0);
+        } else {
+            self.stale_keys.retain(|k| !walk_key(k));
+        }
+    }
+
     /// A menu's screen changed: a press from the screen before does nothing
     /// more on the new one, whatever the key means there (E on "Equip" also
     /// turned the Items page it came back to, 2026-12-16). The directions go
     /// on: they mean the same everywhere. Not for what went down in this very
     /// pass: that is for the new screen.
     fn presses_done(&mut self) {
-        let way = |k: &K| matches!(k, K::Up | K::Down | K::Left | K::Right | K::W | K::A | K::S | K::D);
         let pad_way = |b: &Button| matches!(b, Button::DPadUp | Button::DPadDown | Button::DPadLeft | Button::DPadRight);
-        self.stale_keys.extend(self.keys.iter().filter(|k| self.keys_before.contains(k) && !way(k)).copied());
+        self.stale_keys.extend(self.keys.iter().filter(|k| self.keys_before.contains(k) && !walk_key(k)).copied());
         self.stale_pad.extend(self.pad.iter().filter(|b| self.pad_before.contains(b) && !pad_way(b)).copied());
     }
+}
+
+/// The keys that walk, and move in menus.
+fn walk_key(k: &K) -> bool {
+    matches!(k, K::Up | K::Down | K::Left | K::Right | K::W | K::A | K::S | K::D)
 }
 
 /// A trigger under this has been let go.
@@ -3024,10 +3041,11 @@ pub fn pump(h: &mut Host, c: &mut Cpu, mut events: Vec<Input>) {
         }
         log_input(|| format!("{} gameplay, frame {frame}", if in_game { "into" } else { "out of" }));
         controls::hide();
-        s.all_stale();
-        // The stick too, out of the phone.
-        if in_game && s.screen.is_some_and(|n| n.starts_with("phone: ")) {
-            s.stale_stick = dead_zone(s.stick) != (0.0, 0.0);
+        if in_game {
+            let phone = s.screen.is_some_and(|n| n.starts_with("phone: "));
+            s.into_play(phone);
+        } else {
+            s.all_stale();
         }
         // So does an aim held into it: the right click that left the
         // merchant raised the gun (2026-12-16).
@@ -3158,6 +3176,28 @@ mod tests {
         let (back, on) = page_keys(Nav::Turn);
         assert!(back.contains(&K::Q) && on.contains(&K::E));
         assert!(confirm_keys(crate::round::View::new().confirm).contains(&K::E));
+    }
+
+    /// W held through a climb or a jump walks on; E held does nothing more,
+    /// and out of the phone W waits for a new press too.
+    #[test]
+    fn walking_goes_on_after_a_climb() {
+        let held = || {
+            let mut s = State::default();
+            s.keys.extend([K::W, K::E, K::LShift]);
+            s.stick = (0.0, -1.0);
+            s.all_stale();
+            s
+        };
+        let mut s = held();
+        s.into_play(false);
+        assert_eq!(s.stale_keys, [K::E, K::LShift].into());
+        assert_eq!(direction(&mut s, false, 0.0), (0.0, -1.0));
+        assert!(!s.stale_stick);
+        let mut s = held();
+        s.into_play(true);
+        assert!(s.stale_keys.contains(&K::W) && s.stale_stick);
+        assert_eq!(direction(&mut s, false, 0.0), (0.0, 0.0));
     }
 
     /// What walks turns no page of a memo; the arrows and the D-pad do.

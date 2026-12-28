@@ -1527,3 +1527,6 @@ The user, playing 1.3.6 with the keyboard, reported four things. Two are fixed, 
 - **Test pitfalls:** an item moved by writing its place is not offered anywhere (its volume stays). A scene that starts during a walk looks like a missing prompt: check for "out of gameplay".
 - **The "can't" sound (`ui_dud`) is for play only** (the user, 2026-12-27: W A S D at the logos played it): the port played it on every screen when a press could not move the box, turn a page or
   change a value. Now no menu does; an aim held back at an action icon and a missed timed circle still do. The phone's item list isn't asked to move past its ends (the game would play it).
+- **W held through a climb or a jump down was lost** (found by the Mac and Deck testers, also in 1.3.6; fixed 2026-12-28): these moves leave gameplay for a moment, and `input.rs` made every held key wait for a new press on the way
+  back; the stick only after the phone. Now the walking keys follow the stick's rule (`State::into_play`), so Leon also walks on after the take screen and a document. E, R, Shift, the triggers and the pad's buttons still wait.
+  Windows, chapter 1 (`t/ledge.py`): after the jump 0 units before, about 1550 now, W pressed before E, in the air or after landing; the stick as before.
