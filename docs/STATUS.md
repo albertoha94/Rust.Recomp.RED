@@ -35,7 +35,7 @@ Day-by-day details: `DEVELOPMENT.md`.
 - **2026-12-26 (in 1.3.6):** the port's own labels, pages, controls picture and achievement descriptions are in the game's language (French, Italian, German,
   Spanish), with the game's own words where it has them; achievement names stay in English. One file has the words: `labels.rs`. Checked in hidden runs on Windows, the Mac and the Deck, with simulated controllers.
 
-- **2026-12-28 (after 1.3.6, not released):** the player's own buttons, on a Controls page in Recomp settings (`bindings.rs`, `customize.rs`; `DEVELOPMENT.md`, last section). Checked in hidden runs on Windows, the Mac and the Deck.
+- **2026-12-28 (in 1.4.6):** the player's own buttons, on a Controls page in Recomp settings (`bindings.rs`, `customize.rs`; `DEVELOPMENT.md`, last section). Checked in hidden runs on Windows, the Mac and the Deck.
   Not checked: real paddles, touchpads and side buttons, the Deck's back buttons through Steam, a "down" timed circle, the radio and chapter results with changed buttons.
 
 A player has finished the story three times (their report, 2026-12-23, with a log from 1.2.3).
