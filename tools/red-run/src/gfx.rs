@@ -1197,6 +1197,7 @@ impl Gfx {
         // Options: the port's entry, or its page with its box.
         under.extend(crate::settings_ui::frame(self.frames));
         let recomp = crate::settings_ui::drawn_in(self.frames);
+        let picture = crate::settings_ui::picture(self.frames);
         if recomp == Some(true) {
             focus = crate::settings_ui::focus();
         }
@@ -1311,7 +1312,7 @@ impl Gfx {
                 gl::Disable(gl::TEXTURE_2D);
                 draw_overlay(focus, &badges);
             }
-            fade.frame(recomp, now, (ww, wh));
+            fade.frame(picture, now, (ww, wh));
             // The menu pointer, over everything.
             if let Some(at) = pointer {
                 gl::LoadIdentity();
@@ -1367,7 +1368,7 @@ impl Gfx {
     }
 }
 
-/// Options <-> the Recomp settings page: the picture as it was at the change
+/// Options <-> the Recomp settings page <-> its Controls page: the picture as it was at the change
 /// is drawn over the new one, less and less. The game's rows go in one step,
 /// so nothing is ever drawn without either.
 #[derive(Default)]
@@ -1375,15 +1376,15 @@ struct CrossFade {
     /// The picture of the last frame, and the one going away.
     last: u32,
     from: u32,
-    /// Whether the page was in the last frame (None: neither).
-    page: Option<bool>,
+    /// Which picture was in the last frame (None: none of them).
+    page: Option<u32>,
     since: Option<f64>,
 }
 
 impl CrossFade {
-    /// The window as drawn now, without the pointer. `page`: whether the page
-    /// is in it (None: another screen).
-    unsafe fn frame(&mut self, page: Option<bool>, now: f64, (ww, wh): (u32, u32)) {
+    /// The window as drawn now, without the pointer. `page`: which picture
+    /// (settings_ui.rs `picture`; None: another screen).
+    unsafe fn frame(&mut self, page: Option<u32>, now: f64, (ww, wh): (u32, u32)) {
         use gl21 as gl;
         let was = std::mem::replace(&mut self.page, page);
         if page.is_none() {

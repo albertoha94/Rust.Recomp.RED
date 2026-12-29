@@ -12,8 +12,10 @@
 //! - Note (0xd9cdc): its text object at page+0x14: the item at +4 (pages at
 //!   item+0x30), the page from 0 at +8, as a picked-up memo's (notes.rs).
 
-use crate::actions::{self, Pad, Scheme};
+use crate::actions::{self, Scheme};
+use crate::bindings::Action;
 use crate::gfx::{label_width, Ui};
+use crate::glyphs;
 use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT, ACCENT_HI, INK, WHITE};
 use crate::{phone, round, sound, Cpu, Host};
@@ -220,10 +222,10 @@ fn word(ui: &mut Vec<Ui>, t: Word, size: f32, x: f32, y: f32) {
     ui.push(Ui::Label((x - label_width(t.text(), size) / 2.0, y), t.text().into(), size, rgba(WHITE, 1.0)));
 }
 
-fn floor_button(ui: &mut Vec<Ui>, scheme: Scheme, at: (f32, f32), cell: (f32, f32), key: (&str, &'static str), lines: [Word; 2]) {
+fn floor_button(ui: &mut Vec<Ui>, scheme: Scheme, at: (f32, f32), cell: (f32, f32), key: Action, lines: [Word; 2]) {
     ui.push(Ui::Icon([at.0 - D / 2.0, at.1 - D / 2.0, D, D], [cell.0 * 64.0, cell.1 * 64.0, 64.0, 64.0], rgba(round::MENU, 1.0)));
     plate(ui, floor_plate(at));
-    ui.extend(actions::prompt(scheme, key.0, Pad::Pill(key.1), (at.0, at.1 + 39.0), actions::PROMPT));
+    ui.extend(glyphs::prompt(scheme, key, (at.0, at.1 + 39.0), actions::PROMPT));
     let size = labels::size(TEXT, &[Word::FloorUp, Word::Up, Word::FloorDown, Word::Down].map(|w| (w, 40.0)));
     word(ui, lines[0], size, at.0, at.1 + 54.0);
     word(ui, lines[1], size, at.0, at.1 + 66.0);
@@ -236,10 +238,10 @@ pub fn frame(h: &Host, frame: u64, scheme: Scheme) -> Vec<Ui> {
         Some((phone::MAP, page)) => {
             let (floor, n) = floors(h, page);
             if floor + 1 < n {
-                floor_button(&mut ui, scheme, UP_AT, PLUS, ("+", "RT"), [Word::FloorUp, Word::Up]);
+                floor_button(&mut ui, scheme, UP_AT, PLUS, Action::FloorUp, [Word::FloorUp, Word::Up]);
             }
             if floor > 0 && n > 1 {
-                floor_button(&mut ui, scheme, DOWN_AT, MINUS, ("-", "LT"), [Word::FloorDown, Word::Down]);
+                floor_button(&mut ui, scheme, DOWN_AT, MINUS, Action::FloorDown, [Word::FloorDown, Word::Down]);
             }
             ui.extend(crate::treasures::line(h));
         }

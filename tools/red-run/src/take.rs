@@ -19,6 +19,7 @@
 
 use crate::actions::{self, Pad, Scheme};
 use crate::gfx::Ui;
+use crate::glyphs::{self, Glyph, PLATE as PLATE_KEY};
 use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 use crate::{Cpu, Host};
@@ -214,12 +215,14 @@ impl Act {
         [Word::Ok, Word::Use, Word::Take, Word::LeaveItem][self as usize]
     }
 
-    /// Its key, and its button (by Xbox position; `Use` as Reload's).
-    fn key(self) -> (&'static str, Pad) {
+    /// Its key: the player's Interact takes (OK is the fixed Select), his
+    /// Reload uses.
+    fn key(self, scheme: Scheme) -> Glyph {
         match self {
-            Act::Ok | Act::Take => ("E", Pad::Face("A")),
-            Act::Use => ("R", Pad::Face(if actions::device() == actions::Device::Switch { "Y" } else { "X" })),
-            Act::Leave => ("Esc", Pad::Face("B")),
+            Act::Ok => fixed(scheme, "E", "A"),
+            Act::Take => glyphs::take(scheme),
+            Act::Use => glyphs::uses(scheme),
+            Act::Leave => fixed(scheme, "Esc", "B"),
         }
     }
 
@@ -256,8 +259,7 @@ pub struct Low {
     pub word: Word,
     /// The word's size (LABEL in English).
     pub size: f32,
-    pub key: &'static str,
-    pub pad: Pad,
+    pub key: Glyph,
     pub cell: (f32, f32),
     pub glow: bool,
 }
@@ -266,23 +268,55 @@ pub struct Low {
 pub const ROOM: f32 = 58.0;
 pub const ROOM_ESC: f32 = 53.0;
 
+/// A key and a face button that never change.
+pub fn fixed(scheme: Scheme, key: &str, face: &'static str) -> Glyph {
+    match scheme {
+        Scheme::Keyboard => Glyph::key(key),
+        Scheme::Controller => Glyph::Face(face),
+    }
+}
+
+/// Between two plates; with the smallest words.
+const BETWEEN: f32 = 6.0;
+const BETWEEN_SMALL: f32 = 3.4;
+/// The first plate starts right of this (the rail's gutter).
+const FIRST: f32 = 50.0;
+
+/// The size of a row's words with the player's keys: `size`, as with the usual
+/// ones, or smaller until the plates keep apart.
+pub fn fit(size: f32, row: &[(Word, &Glyph, f32)], usual: &[&str]) -> f32 {
+    if row.iter().zip(usual).all(|(r, u)| r.1.w_in(PLATE_KEY) <= actions::key_w(u, KEY).max(KEY)) {
+        return size;
+    }
+    let fits = |s: f32| {
+        let w = |r: &(Word, &Glyph, f32)| 2.0 * PAD + GAP + crate::gfx::label_width(r.0.text(), s) + r.1.w_in(PLATE_KEY);
+        let apart = if s > 12.0 { BETWEEN } else { BETWEEN_SMALL };
+        row[0].2 - w(&row[0]) / 2.0 >= FIRST && row.windows(2).all(|p| p[1].2 - p[0].2 - (w(&p[0]) + w(&p[1])) / 2.0 >= apart)
+    };
+    let mut s = size;
+    while s > 12.0 && !fits(s) {
+        s = (s - 1.0).max(12.0);
+    }
+    s
+}
+
 impl Low {
     /// The plate: x, width (and the key's width).
-    fn plate(&self, cx: f32, scheme: Scheme) -> (f32, f32, f32) {
-        let k = if scheme == Scheme::Controller { KEY } else { actions::key_w(self.key, KEY) };
+    fn plate(&self, cx: f32) -> (f32, f32, f32) {
+        let k = self.key.w_in(PLATE_KEY).max(KEY);
         let w = PAD + crate::gfx::label_width(self.word.text(), self.size) + GAP + k + PAD;
         (cx - w / 2.0, w, k)
     }
 
     /// Its mouse target: icon and plate together.
-    pub fn target(&self, cx: f32, scheme: Scheme) -> [f32; 4] {
-        let (x, w, _) = self.plate(cx, scheme);
+    pub fn target(&self, cx: f32) -> [f32; 4] {
+        let (x, w, _) = self.plate(cx);
         let w2 = w.max(D);
         [x - (w2 - w) / 2.0, TOP, w2, PLATE.0 + PLATE.1 - TOP]
     }
 
-    pub fn draw(&self, ui: &mut Vec<Ui>, cx: f32, scheme: Scheme) {
-        let (x, w, k) = self.plate(cx, scheme);
+    pub fn draw(&self, ui: &mut Vec<Ui>, cx: f32) {
+        let (x, w, k) = self.plate(cx);
         ui.push(Ui::Rect([x, PLATE.0, w, PLATE.1], rgba(INK, 0.5)));
         ui.push(Ui::Rect([x, PLATE.0 + PLATE.1 - 1.0, w, 1.0], rgba(ACCENT_HI, 1.0)));
         if self.glow {
@@ -299,20 +333,25 @@ impl Low {
             ui.push(cell_icon(self.cell, (cx, CY), D, c));
         }
         ui.push(Ui::Label((x + PAD, LINE_Y), self.word.text().into(), self.size, rgba(WHITE, 1.0)));
-        ui.extend(actions::prompt(scheme, self.key, self.pad, (x + w - PAD - k / 2.0, LINE_Y), KEY));
+        self.key.draw_in(ui, (x + w - PAD - k / 2.0, LINE_Y), PLATE_KEY);
     }
 }
 
-fn low(a: Act) -> Low {
-    let (key, pad) = a.key();
+/// The question's three buttons, wherever there is a hand.
+const ASKED: [(Act, f32); 3] = [(Act::Take, 136.0), (Act::Use, 240.0), (Act::Leave, 344.0)];
+
+fn low(a: Act, scheme: Scheme) -> Low {
     // One size for the question's buttons, with the hand or without.
     let size = labels::size(LABEL, &[(Word::Take, ROOM), (Word::Use, ROOM), (Word::LeaveItem, ROOM_ESC)]);
-    Low { word: a.word(), size, key, pad, cell: a.cell(), glow: matches!(a, Act::Take | Act::Ok) }
+    let keys = ASKED.map(|(a, _)| a.key(scheme));
+    let row = [0, 1, 2].map(|i| (ASKED[i].0.word(), &keys[i], ASKED[i].1));
+    let size = fit(size, &row, &["E", "R", "Esc"]);
+    Low { word: a.word(), size, key: a.key(scheme), cell: a.cell(), glow: matches!(a, Act::Take | Act::Ok) }
 }
 
 /// A button's mouse target.
 pub fn target(a: Act, cx: f32, scheme: Scheme) -> [f32; 4] {
-    low(a).target(cx, scheme)
+    low(a, scheme).target(cx)
 }
 
 /// The button at a point.
@@ -360,7 +399,7 @@ pub fn frame(h: &Host, now: f64, frame: u64, scheme: Scheme) -> (Vec<Ui>, Option
     for &(s, vis) in &g.0 {
         let mut one = Vec::new();
         for &(a, cx) in s.buttons() {
-            low(a).draw(&mut one, cx, scheme);
+            low(a, scheme).draw(&mut one, cx);
         }
         ui.extend(one.into_iter().map(|u| u.faded(vis)));
     }

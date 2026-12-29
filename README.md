@@ -47,6 +47,7 @@ it yet, please report what you find.
 | Timed circles in cutscenes: W A S D, arrows, D-pad, left stick or a click; the key shows on the circle; one sound for a hit, another for a wrong or late key | ✅ Tested in two of the five levels that have them |
 | Actions (open, climb, jump, take, struggle) on one key, shown on screen when the game offers them | ✅ Tested |
 | Controls picture on **F1** / View | ✅ Tested |
+| **Choose your own buttons**: Recomp settings > Controls, for the controller and for keyboard and mouse. Prompts, hints and the controls picture follow. Aim can be held or switched on and off | ✅ Tested on Windows, the Mac and the Steam Deck with simulated input. ⚠️ Not tested with real paddles, touchpads or side buttons; the translations not read by native speakers |
 | Steam Deck: the right trackpad turns the aim while L2 is held or the knife is out | ✅ Tested with simulated input. ⚠️ Not tested by hand, nor in Gaming Mode |
 | Steam Deck: in Desktop Mode, the keys and clicks Steam makes from the controller are ignored | ✅ Tested with simulated input. ⚠️ Not tested by hand |
 | macOS: Xbox One / Series controllers with a USB cable (macOS has no driver for them; the port brings its own). Bluetooth ones work without it | ⚠️ Built in, not tested with a real controller yet |
@@ -140,7 +141,8 @@ Most are in the game: **Options > Recomp settings**, at the title and in the pho
 | Sharpness | Auto (from your screen) or 1x to 8x the iPhone's picture. After a restart |
 | Laser color | the laser sight's beam and dot: red, blue, green or yellow |
 | Overall volume | music, effects and the movie together, on top of the game's own sliders |
-| Reset to defaults | puts all of these back |
+| Reset to defaults | puts all of these back, but not the buttons |
+| Controls | choose your own buttons, see [Controls](#controls) |
 
 They are kept in `settings.json` in the save folder. If one ever stops the game from starting, delete that file, or start
 the game with e.g. `--scale=1`.
@@ -165,6 +167,15 @@ On Windows options go after `red-run.exe game` (or `build`); on Linux after the 
 | `--no-shortcut` | Windows: don't make the Desktop and Start menu shortcuts on the first start |
 
 ## Controls
+
+These are the buttons the game starts with. To change them, open **Recomp settings > Controls** (in Options, at the title or in the
+phone). Each action has two places. Choose one, then press the new button. If another action had it, the two swap.
+
+- **Delete** / X clears a place, **R** / Y gives the action its first buttons back, and the last row resets the whole list.
+- **Aim mode**: Hold, or Toggle (one press aims, the next stops).
+- Esc and Start always open the phone, and a page button always works, so you can always get back to this page.
+- Menus keep their own keys (arrows, Enter, Esc, A, B). Only changing pages and the Map's floors can be moved.
+- The buttons are in `settings.json` with the other settings.
 
 | Action | Keyboard / mouse | Controller |
 |---|---|---|

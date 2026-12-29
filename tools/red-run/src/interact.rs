@@ -10,6 +10,7 @@
 //! the key alone (no plate).
 
 use crate::gfx::Ui;
+use crate::glyphs::{Glyph, PLATE};
 use crate::labels::Word;
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 
@@ -80,8 +81,9 @@ impl Fade {
     /// One frame: `offered` the action now (None: none), `hidden` while the
     /// game's in-level message or the port's controls picture (F1) is up
     /// (gone at once, no fade; afterwards an action still offered fades in
-    /// afresh). Returns the shapes.
-    pub fn frame(&mut self, now: f64, offered: Option<Look>, hidden: bool, key: impl Fn((f32, f32), f32) -> Vec<Ui>) -> Vec<Ui> {
+    /// afresh), `key` the player's Interact (None: it has no button). Returns
+    /// the shapes.
+    pub fn frame(&mut self, now: f64, offered: Option<Look>, hidden: bool, key: Option<&Glyph>) -> Vec<Ui> {
         let dt = if self.last == 0.0 { 0.0 } else { (now - self.last).clamp(0.0, 0.1) };
         self.last = now;
         if hidden {
@@ -109,27 +111,31 @@ impl Fade {
         let mut ui = Vec::new();
         match self.prev.filter(|_| k < 1.0) {
             Some(p) => {
-                ui.extend(group(p, &key, false).into_iter().map(|u| u.faded(1.0 - k)));
-                ui.extend(group(cur, &key, false).into_iter().map(|u| u.faded(k)));
+                ui.extend(group(p, key).into_iter().map(|u| u.faded(1.0 - k)));
+                ui.extend(group(cur, key).into_iter().map(|u| u.faded(k)));
             }
-            None => ui.extend(group(cur, &key, false)),
+            None => ui.extend(group(cur, key)),
         }
         // The key stays (not crossfaded), the urgent pulse on top.
-        ui.extend(key_part(cur, &key, now));
+        ui.extend(key_part(cur, key, now));
         ui.into_iter().map(|u| u.faded(self.vis)).collect()
     }
 }
 
 /// The line's plate: x, width (None without label).
-fn plate(l: Look) -> Option<(f32, f32)> {
+fn plate(l: Look, key: Option<&Glyph>) -> Option<(f32, f32)> {
     let t = l.label?.text();
-    let w = PAD + crate::gfx::label_width(t, LABEL) + GAP + KEY + PAD;
+    let w = PAD + crate::gfx::label_width(t, LABEL) + key.map_or(0.0, |k| GAP + key_w(k)) + PAD;
     Some((CX - w / 2.0, w))
 }
 
-fn key_at(l: Look) -> (f32, f32) {
-    match plate(l) {
-        Some((x, w)) => (x + w - PAD - KEY / 2.0, LINE_Y),
+fn key_w(key: &Glyph) -> f32 {
+    key.w_in(PLATE).max(KEY)
+}
+
+fn key_at(l: Look, key: &Glyph) -> (f32, f32) {
+    match plate(l, Some(key)) {
+        Some((x, w)) => (x + w - PAD - key_w(key) / 2.0, LINE_Y),
         None => (CX, LINE_Y),
     }
 }
@@ -150,10 +156,10 @@ pub fn glow(ui: &mut Vec<Ui>, at: (f32, f32), d: f32) {
 }
 
 /// Plate, icon with its glow and disc, label (not the key).
-fn group(l: Look, _key: &impl Fn((f32, f32), f32) -> Vec<Ui>, _: bool) -> Vec<Ui> {
+fn group(l: Look, key: Option<&Glyph>) -> Vec<Ui> {
     let glow = if l.urgent { RED } else { BLUE };
     let mut ui = Vec::new();
-    if let Some((x, w)) = plate(l) {
+    if let Some((x, w)) = plate(l, key) {
         ui.push(Ui::Rect([x, PLATE_Y, w, PLATE_H], rgba(INK, if l.urgent { 0.7 } else { 0.5 })));
         ui.push(Ui::Rect([x, PLATE_Y + PLATE_H - 1.0, w, 1.0], rgba(if l.urgent { glow } else { ACCENT_HI }, 1.0)));
     }
@@ -162,7 +168,7 @@ fn group(l: Look, _key: &impl Fn((f32, f32), f32) -> Vec<Ui>, _: bool) -> Vec<Ui
     ui.push(Ui::Circle((CX, CY), D / 2.0 * 0.86, rgba(INK, 0.35)));
     let (c, rw) = l.cell;
     ui.push(Ui::Icon([CX - D / 2.0, CY - D / 2.0, D, D], [c as f32 * 64.0, rw as f32 * 64.0, 64.0, 64.0], rgba(WHITE, 0.86)));
-    if let (Some(t), Some((x, _))) = (l.label, plate(l)) {
+    if let (Some(t), Some((x, _))) = (l.label, plate(l, key)) {
         ui.push(Ui::Label((x + PAD, LINE_Y), t.text().into(), LABEL, rgba(WHITE, 1.0)));
     }
     ui
@@ -170,15 +176,16 @@ fn group(l: Look, _key: &impl Fn((f32, f32), f32) -> Vec<Ui>, _: bool) -> Vec<Ui
 
 /// The key / button (20 tall) and, urgent, a red ring pulsing out of it 3
 /// times a second.
-fn key_part(l: Look, key: &impl Fn((f32, f32), f32) -> Vec<Ui>, now: f64) -> Vec<Ui> {
-    let at = key_at(l);
+fn key_part(l: Look, key: Option<&Glyph>, now: f64) -> Vec<Ui> {
+    let Some(key) = key else { return Vec::new() };
+    let at = key_at(l, key);
     let mut ui = Vec::new();
     if l.urgent {
         let p = ((now * 3.0).fract()) as f32;
         let r = KEY / 2.0 + 6.0 * p;
         ui.push(Ui::Ring(at, r, r + 1.5, rgba(RED, 0.6 * (1.0 - p)), rgba(RED, 0.6 * (1.0 - p))));
     }
-    ui.extend(key(at, KEY));
+    key.draw_in(&mut ui, at, PLATE);
     ui
 }
 
@@ -190,7 +197,7 @@ mod tests {
     fn hidden_while_message_then_fades_in() {
         let door = look(0x10db9433);
         let mut f = Fade::new();
-        let key = |_: (f32, f32), _: f32| Vec::new();
+        let key = None;
         for i in 0..20 {
             f.frame(1.0 + i as f64 / 60.0, door, false, key);
         }
@@ -214,7 +221,7 @@ mod tests {
         // frame; the prompt fades out over 0.2 s with its label, no cut.
         let climb = look(0xd37915cd);
         let mut f = Fade::new();
-        let key = |_: (f32, f32), _: f32| Vec::new();
+        let key = None;
         for i in 0..20 {
             f.frame(1.0 + i as f64 / 60.0, climb, false, key);
         }

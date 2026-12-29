@@ -1530,3 +1530,26 @@ The user, playing 1.3.6 with the keyboard, reported four things. Two are fixed, 
 - **W held through a climb or a jump down was lost** (found by the Mac and Deck testers, also in 1.3.6; fixed 2026-12-28): these moves leave gameplay for a moment, and `input.rs` made every held key wait for a new press on the way
   back; the stick only after the phone. Now the walking keys follow the stick's rule (`State::into_play`), so Leon also walks on after the take screen and a document. E, R, Shift, the triggers and the pad's buttons still wait.
   Windows, chapter 1 (`t/ledge.py`): after the jump 0 units before, about 1550 now, W pressed before E, in the air or after landing; the stick as before.
+
+## 2026-12-28: the player's own buttons (`bindings.rs`, `customize.rs`)
+
+Spec: `design/customize-controls-2026-12-28.md`. From RE4's port, with RE:D's actions, words and looks. Only `red-run` changed: nobody's setup runs again.
+
+- **One place knows the buttons:** `bindings.rs` (20 actions, two places each, for the controller and for keyboard and mouse). `input.rs` asks it what is held, `glyphs.rs` how a button is drawn
+  and named. No key of these actions is written anywhere else. X and Y are places on the controller, as before; a Switch prints them the other way round.
+- **Equal to the build before when nothing is changed.** The same script on 6 runs of the old and 5 of the new build: the same input lines and number of moving steps. End positions differ
+  from run to run in both (up to 103 units old against old, 170 old against new, 202 new against new; the largest from one 28 ms frame that fell on a key press), because turning and walking follow the length of each frame. Leon moves 1 or 2 game steps after a scripted key, in both builds: the main loop
+  looks for input every 2 ms, and how that falls against the game's frames is set by the start and shifted by any hiccup. Shuffled on purpose (100 presses a run, `st.py`), quick presses were
+  87 of 500 before and 78 of 500 now (p = 0.50). From reading a key to the touch: 18 us before, 20 us now. **Don't judge a delay from a few starts.** F1 pictures compared in five languages on each device.
+- **Never stuck:** `Table::check` refuses what menus need; Esc and Start keep the phone; a page action without a button this controller has gets a stand-in (`stands_in`), which the prompts show.
+- **The file:** `controls` in `settings.json`, only what isn't the default, by SDL's names. A bad value costs only its own action; unknown names are written back. 1.3.6 ignores the part and keeps it.
+- **Aim: Toggle** (`toggle.rs`) watches the game's own `aiming`, because the game also lowers the gun by itself. Off 0.5 s after a press the game didn't follow. The game keeps the gun up through the phone
+  and a lost focus, so `input.rs` lowers it when play goes on. Aim with the knife out brings the gun (with Hold the knife stays, as in 1.3.6).
+- **The page** (`customize.rs`) has two looks, the title's and the phone's. While it waits, `controls_page` gives the presses to it alone. **Buttons pressed together are one press** (`quiet_page`): otherwise X in the same
+  instant as a new button also cleared it. A trigger or stick held before doesn't count until it is let go.
+- **Hints** (`tutorial.rs`): with the default buttons the old sentence, letter for letter; else a second form with the name in brackets and no article, which is right in all five languages.
+- **F1** (`controls_rows.rs`): with nothing changed the old picture. Else the labels go to the buttons they are on, or for the keyboard a list.
+- **Small differences from 1.3.6:** both taps of the double tap must be the same key (W then Up no longer counts); on a keyboard with other letters the pictures show those.
+- **Mac and Deck** (hidden runs, simulated input): the page, changed buttons in play, Toggle, never stuck, and walking on after a climb or a jump (6f5b874) pass. Speed as before: 62.5 and 58 fps.
+  On the Mac the bars and the page now say "return" and "delete" for Enter and Backspace.
+- **Tests on this PC** share one lock with the other ports' sessions (`build/test-scripts/customize-controls/lock.py`).

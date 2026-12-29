@@ -63,6 +63,11 @@ STEP = L.STEP
 import json as _j; MOVE = _j.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'move.json')))
 def centred(s, dev): s.raw('<g transform="translate({:.2f},{:.2f}) scale(1.0000)">'.format(*MOVE[dev]))   # closed by s.raw('</g>')
 
+SPOTS = {}   # per picture: how many of its first shapes are the drawing, and the places the player's own rows start from
+def written(items):
+    """How many of them conv_rec writes (it leaves out what is too small)."""
+    return sum(it[0] != 'P' or R.tidy(it[1]) is not None for it in items)
+
 def touching(lines, todo, buttons):
     """Lines that touch a glyph or a button of the drawing other than their own (2026-12-15: Reload's line ran into
     Interact's glyph, which `crossings` can't see). buttons: name -> (centre, radius); a line's `own`: its glyph and button."""
@@ -92,6 +97,9 @@ def pad_picture(s, dev):
         U = lambda x, y: (240.0 + (x - d3.SC) * d3.KS, cy + (y - d3.SY) * d3.KS); r = 13 * d3.KS
         top, left, bot, right = U(342, 250), U(311, 270), U(342, 290), U(373, 270); RS, rs, LT = U(284, 312), 21 * d3.KS, U(122, 142)
     buttons = {'top': (top, r), 'left': (left, r), 'bottom': (bot, r), 'right': (right, r), 'right stick': (RS, rs)}
+    if hasattr(s, 'out'):
+        SPOTS[dev] = dict(drawn=written(s.out), move_by=MOVE[dev], lt=t['LT'], lt_top=LT, lb=t['LB'], rt=t['RT'], rb=t['RB'], view=t['VIEW'], ls=t['LS'][1], ls_side=t['LS'][0] == 'side',
+                          dp=t['DP'][1], dp_below=t['DP'][0] == 'below', bot=t['BOT'], face=[top, right, bot, left], face_r=r, rs=RS, rs_r=rs)
     lines, todo = [], []
     def line(g, pts, *own): lines.append({'name': g, 'grp': g, 'pts': pts, 'end': pts[-1], 'own': own})
     TOP = grp.TOP_Y; PH = L.PROMPT / 2
@@ -149,6 +157,9 @@ def deck_picture(s):
     r = 3.1 * f
     buttons = {n: (U(*p), r) for n, p in (('Y', (1785, 487)), ('B', (1835, 517)), ('A', (1777, 553)), ('X', (1730, 520)))}
     buttons['right stick'] = (U(1610, 545), 6.6 * f)
+    if hasattr(s, 'out'):   # (view: its line turns at view_turn; the Y button's leaves it at the top)
+        SPOTS['deck'] = dict(drawn=written(s.out), move_by=MOVE['deck'], lt=U(222, 305), lt_top=U(760, 435), lb=U(135, 412), rt=U(1785, 305), rb=U(1872, 412), view=U(320, 452), ls=U(395, 545 + 6.6 / d3.KD), ls_side=False,
+                             dp=U(222, 512 + 7.2 / d3.KD + 2), dp_below=True, bot=U(1003.5, 651.5)[1], face=[U(1785, 487), U(1835, 517), U(1777, 553), U(1730, 520)], face_r=r, rs=U(1615, 655), rs_r=0.0)
     lines, todo = [], []
     def line(g, pts, *own): lines.append({'name': g, 'grp': g, 'pts': pts, 'end': pts[-1], 'own': own})
     PH = L.PROMPT / 2
@@ -288,12 +299,51 @@ def rec(fn):
 parts = []
 for name, fn in PICTURES:
     parts.append(R.rust({'kbd': 'KEYBOARD'}.get(name, name.upper()), rec(fn), f'The controls picture for {name}: drawing, leader lines, glyphs and labels (panel points).'))
+def spots(dev):
+    p = lambda q: f'({q[0]:.3f}, {q[1]:.3f})'
+    v = [f'{k}: ' + ('[' + ', '.join(map(p, x)) + ']' if k == 'face' else str(x).lower() if isinstance(x, bool) else str(x) if k == 'drawn' else p(x) if isinstance(x, (tuple, list)) else f'{x:.3f}') for k, x in SPOTS[dev].items()]
+    return f'/// The places of {dev}\'s drawing the player\'s own rows start from.\npub const {dev.upper()}_SPOTS: Spots = Spots {{ {", ".join(v)} }};'
+for dev in ('xbox', 'ps5', 'switch', 'deck'): parts.append(spots(dev))
+names = []
+def row_glyph(name, fn):
+    names.append(name); parts.append(R.rust('ROW_' + name.upper().replace(' ', '_'), rec(fn), f'The rows\' glyph {name}, centred.'))
+for dev in ('xbox', 'ps5', 'switch', 'deck'):
+    for n, g in ([(p, ('pill', p)) for p in ('LT', 'LB', 'RT', 'RB')] + [(p, ('face', p)) for p in ('A', 'B', 'X', 'Y')] + [('View', ('sys', 'view'))]):
+        row_glyph(f'{dev} {n}', lambda s: grp.glyph(s, dev, g, (0.0, 0.0)))
+for n, g in (('LS', ('stick', 'L')), ('RS', ('stick', 'R')), ('TP', ('pad',)), ('turn', grp.DP_ROWS[0][0]), ('dodges', grp.DP_ROWS[1][0]), ('steps', grp.DP_ROWS[2][0])):
+    row_glyph(n, lambda s: grp.glyph(s, 'xbox', g, (0.0, 0.0)))
+for n in ('L3', 'R3', 'L4', 'L5', 'R4', 'R5', 'P1', 'P2', 'P3', 'P4'): row_glyph(n, lambda s: L.pill(s, n, (0.0, 0.0)))
+parts.append('/// The glyphs of the rows, by controller where they differ.\npub const ROW_GLYPHS: &[(&str, &[Art])] = &[\n' + ''.join(f'    ("{n}", ROW_{n.upper().replace(" ", "_")}),\n' for n in names) + '];')
 for which in ('A', 'B', 'X', 'Y'):
     parts.append(R.rust(f'GLYPH_PS5_{which}', rec(lambda s: L.face_prompt(s, 'ps5', which, (0.0, 0.0))), f'The PS5 face button in slot {which}, centred.'))
 for dev, which in (('ps5', 'view'), ('ps5', 'menu'), ('switch', 'view'), ('switch', 'menu')):
     parts.append(R.rust(f'GLYPH_{dev.upper()}_{which.upper()}', rec(lambda s: L.sys_prompt(s, dev, which, (0.0, 0.0))), f'The {dev} {which} button, centred.'))
 for kind in ('ps5', 'switch', 'deck'):
     parts.append(R.rust(f'ICON_{kind.upper()}', rec(lambda s: L.ICONS[kind](s, (0.0, 0.0))), f'The {kind} scheme icon around its centre (points).'))
+SPOTS_RS = '''/// A controller's drawing before it is moved by `move_by`: its first `drawn` shapes, and where its
+/// buttons are (controls_rows.rs). `face`: the top, right, bottom and left button. On a Steam Deck
+/// `lt_top` is where the line to View turns, `rs` the right trackpad, `bot` the screen's middle.
+pub struct Spots {
+    pub drawn: usize,
+    pub move_by: (f32, f32),
+    pub lt: (f32, f32),
+    pub lt_top: (f32, f32),
+    pub lb: (f32, f32),
+    pub rt: (f32, f32),
+    pub rb: (f32, f32),
+    pub view: (f32, f32),
+    pub ls: (f32, f32),
+    pub ls_side: bool,
+    pub dp: (f32, f32),
+    pub dp_below: bool,
+    pub bot: f32,
+    pub face: [(f32, f32); 4],
+    pub face_r: f32,
+    pub rs: (f32, f32),
+    pub rs_r: f32,
+}
+
+'''
 hdr = R.HEADER.replace('approved\n//! mock (build/mock/controls, 2026-12-07) by tools/controls-art/conv.py', 'approved\n//! RE:D mock (2026-12-12; RE4\'s drawings) by tools/controls-art/gen_red.py rs')
-open(OUT, 'w', encoding='utf-8', newline='\n').write(hdr + '\n\n'.join(parts) + '\n')
+open(OUT, 'w', encoding='utf-8', newline='\n').write(hdr + SPOTS_RS + '\n\n'.join(parts) + '\n')
 print('ok', OUT)

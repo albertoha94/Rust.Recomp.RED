@@ -172,7 +172,7 @@ impl SteamKbm {
         self.matched(Sent::Key(k.to_i32()), down, || format!("key {}", k.name()))
     }
 
-    /// Drop the window's mouse button event? (0 left, 1 right, 2 middle.)
+    /// Drop the window's mouse button event? (0 left, 1 right, 2 middle, 3 and 4 the side ones.)
     pub fn button(&mut self, b: u8, down: bool) -> bool {
         self.matched(Sent::Button(b), down, || format!("mouse button {b}"))
     }
@@ -279,6 +279,8 @@ mod linux {
     const BTN_LEFT: u16 = 0x110;
     pub(super) const BTN_RIGHT: u16 = 0x111;
     const BTN_MIDDLE: u16 = 0x112;
+    const BTN_SIDE: u16 = 0x113;
+    const BTN_EXTRA: u16 = 0x114;
     /// Devices are looked for again this often (seconds): Steam may add its
     /// virtual ones later.
     const RESCAN: f64 = 2.0;
@@ -378,6 +380,8 @@ mod linux {
             (EV_KEY, BTN_LEFT) if v == 1 => Some(Sent::Button(0)),
             (EV_KEY, BTN_RIGHT) if v == 1 => Some(Sent::Button(1)),
             (EV_KEY, BTN_MIDDLE) if v == 1 => Some(Sent::Button(2)),
+            (EV_KEY, BTN_SIDE) if v == 1 => Some(Sent::Button(3)),
+            (EV_KEY, BTN_EXTRA) if v == 1 => Some(Sent::Button(4)),
             (EV_KEY, c) if v == 1 && (c as usize) < LINUX_TO_SDL.len() && LINUX_TO_SDL[c as usize] != 0 => Some(Sent::Key(LINUX_TO_SDL[c as usize] as i32)),
             (EV_REL, REL_WHEEL) if v != 0 => Some(Sent::Wheel),
             _ => None,

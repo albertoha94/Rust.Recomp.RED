@@ -37,10 +37,17 @@
 //! buttons by itself.
 //!
 //! A text's memory is never changed or given back once the game has seen it
-//! (it may keep the pointer): one block a text, language and device, made
-//! when first needed.
+//! (it may keep the pointer): one block for each sentence, made when first
+//! needed, and none while the player is choosing buttons.
+//!
+//! **Buttons the player changed** (bindings.rs; the user, 2026-12-28): the same
+//! sentence with the button's name in brackets. One that is where it always
+//! was keeps today's words, letter for letter.
 
 use crate::actions::{device, Device, Scheme};
+use crate::bindings::{self, Action, AimMode, Bind, Mouse, Set, Stick, Table, ACTIONS};
+use crate::glyphs::{self, Glyph};
+use crate::window::Scancode;
 use crate::sound::UPDATE;
 use crate::{Cpu, Host};
 use std::collections::HashMap;
@@ -65,9 +72,8 @@ struct Text {
 /// What the player holds: None is the keyboard and mouse.
 type Held = Option<Device>;
 
-/// A key or button as a word in the sentence. The buttons are those of
-/// input.rs: `interact_press`, `reload_button`, the triggers and the left
-/// bumper of `gameplay`.
+/// A key or button as a word in the sentence, as long as it is where version
+/// 1.3.6 had it.
 fn name(what: &str, held: Held, lang: usize) -> Option<&'static str> {
     Some(match (what, held) {
         ("act", None) => ["E", "la touche E", "il tasto E", "E", "la tecla E"][lang],
@@ -99,16 +105,207 @@ fn name(what: &str, held: Held, lang: usize) -> Option<&'static str> {
     })
 }
 
+/// A button the player chose, as a word in the sentence: in brackets, without
+/// an article, so it is right in every language and after every word.
+fn chosen(b: Option<Bind>, held: Held, lang: usize) -> String {
+    const WAYS: [[&str; 4]; 5] =
+        [["up", "down", "left", "right"], ["haut", "bas", "gauche", "droite"], ["su", "giù", "sinistra", "destra"], ["oben", "unten", "links", "rechts"], ["arriba", "abajo", "izquierda", "derecha"]];
+    let ps5 = held == Some(Device::Ps5);
+    let word = match b {
+        None => ["none", "aucune", "nessuno", "keine", "ninguno"][lang].into(),
+        Some(Bind::Key(k)) => key_word(k),
+        Some(Bind::Mouse(m)) => match m {
+            Mouse::Left => ["Left mouse", "Clic gauche", "Mouse sinistro", "Maus links", "Ratón izquierdo"][lang].into(),
+            Mouse::Right => ["Right mouse", "Clic droit", "Mouse destro", "Maus rechts", "Ratón derecho"][lang].into(),
+            Mouse::Middle => ["Middle mouse", "Clic molette", "Mouse centrale", "Maus Mitte", "Ratón central"][lang].into(),
+            Mouse::Side1 => "Mouse 4".into(),
+            Mouse::Side2 => "Mouse 5".into(),
+        },
+        Some(Bind::WheelUp) => ["Wheel up", "Molette haut", "Rotellina su", "Mausrad hoch", "Rueda arriba"][lang].into(),
+        Some(Bind::WheelDown) => ["Wheel down", "Molette bas", "Rotellina giù", "Mausrad runter", "Rueda abajo"][lang].into(),
+        Some(b) => match glyphs::of(b) {
+            Glyph::Face("A") if ps5 => ["Cross", "Croix", "Croce", "Kreuz", "Cruz"][lang].into(),
+            Glyph::Face("B") if ps5 => ["Circle", "Rond", "Cerchio", "Kreis", "Círculo"][lang].into(),
+            Glyph::Face("X") if ps5 => ["Square", "Carré", "Quadrato", "Quadrat", "Cuadrado"][lang].into(),
+            Glyph::Face("Y") if ps5 => ["Triangle", "Triangle", "Triangolo", "Dreieck", "Triángulo"][lang].into(),
+            Glyph::Face(n) | Glyph::Pill(n) => n.into(),
+            Glyph::View => match held {
+                Some(Device::Ps5) => "Create".into(),
+                Some(Device::Switch) => "-".into(),
+                _ => "View".into(),
+            },
+            Glyph::Menu => "Menu".into(),
+            Glyph::Arm(d) => format!("{} {}", ["D-pad", "Croix", "Croce", "Steuerkreuz", "Cruceta"][lang], WAYS[lang][d as usize]),
+            Glyph::Tilt(side, d) => format!("{} {}", stick(if side == "L" { Stick::Left } else { Stick::Right }, lang), WAYS[lang][d as usize]),
+            Glyph::Touchpad => "Touchpad".into(),
+            Glyph::Key(n) => n,
+            _ => "?".into(),
+        },
+    };
+    format!("[{word}]")
+}
+
+/// A button's name as words, for the controls picture.
+pub fn button_words(b: Bind) -> String {
+    chosen(Some(b), Some(device()), crate::labels::lang()).trim_matches(['[', ']']).into()
+}
+
+fn stick(s: Stick, lang: usize) -> &'static str {
+    match s {
+        Stick::Left => ["Left stick", "Stick gauche", "Levetta sinistra", "Linker Stick", "Stick izquierdo"][lang],
+        Stick::Right => ["Right stick", "Stick droit", "Levetta destra", "Rechter Stick", "Stick derecho"][lang],
+    }
+}
+
+/// A key's name in the letters the game's font has; else what a US keyboard
+/// has there.
+fn key_word(k: Scancode) -> String {
+    let name = glyphs::key_name(k);
+    let name = if name.chars().all(|c| in_font(c) || c == '=') { name } else { glyphs::us_name(k) };
+    name.replace('=', "Equals").replace('&', "And").replace('|', "Or")
+}
+
+/// The game's font has it, and it isn't the brackets' own.
+fn in_font(c: char) -> bool {
+    c.is_ascii_graphic() && !"=&|[]{}".contains(c) || " àâäáçèéêëíîïñóôöùúûüßì¡òÜÖÄ".contains(c)
+}
+
+/// The sentence for a mode or buttons that aren't the ones of version 1.3.6,
+/// in the five languages; in its braces what `chosen` names.
+struct Other {
+    id: u32,
+    held: fn(Held, &Table) -> bool,
+    text: [&'static str; 5],
+}
+
+/// The action's button in use isn't the one it always had.
+fn moved(t: &Table, a: Action) -> bool {
+    t.prompt(a) != Table::new(t.set()).prompt(a)
+}
+
+fn key_moved(held: Held, t: &Table, all: &[Action]) -> bool {
+    held.is_none() && all.iter().any(|&a| moved(t, a))
+}
+
+static OTHERS: [Other; 7] = [
+    Other {
+        id: 0x67903a3c, // tutorialMove1
+        held: |h, t| key_moved(h, t, &[Action::MoveForward, Action::MoveBack]),
+        text: [
+            "To move Leon forwards or backwards, press {forward} or {back}.",
+            "Pour faire avancer ou reculer Leon, appuyez sur {forward} ou {back}.",
+            "Per muovere Leon in avanti o all'indietro, premi {forward} o {back}.",
+            "Um Leon vorwärts oder rückwärts zu bewegen, drücke {forward} oder {back}.",
+            "Para mover a Leon hacia delante o hacia atrás, pulsa {forward} o {back}.",
+        ],
+    },
+    Other {
+        id: 0x67903a3c,
+        held: |h, t| h.is_some() && t.stick() == Stick::Right,
+        text: [
+            "To move Leon forwards or backwards, push {stick} up or down.",
+            "Pour faire avancer ou reculer Leon, poussez {stick} vers le haut ou le bas.",
+            "Per muovere Leon in avanti o all'indietro, sposta {stick} in alto o in basso.",
+            "Um Leon vorwärts oder rückwärts zu bewegen, bewege {stick} nach oben oder unten.",
+            "Para mover a Leon hacia delante o hacia atrás, mueve {stick} hacia arriba o hacia abajo.",
+        ],
+    },
+    Other {
+        id: 0x67903a3d, // tutorialMove2
+        held: |h, t| key_moved(h, t, &[Action::MoveLeft, Action::MoveRight]),
+        text: [
+            "To make Leon turn on the spot, press {left} or {right}.",
+            "Pour faire pivoter Leon, appuyez sur {left} ou {right}.",
+            "Per far girare Leon sul posto, premi {left} o {right}.",
+            "Um Leon auf der Stelle zu drehen, drücke {left} oder {right}.",
+            "Para que Leon gire sobre sí mismo, pulsa {left} o {right}.",
+        ],
+    },
+    Other {
+        id: 0x67903a3d,
+        held: |h, t| h.is_some() && t.stick() == Stick::Right,
+        text: [
+            "To make Leon turn on the spot, push {stick} left or right.",
+            "Pour faire pivoter Leon, poussez {stick} vers la gauche ou la droite.",
+            "Per far girare Leon sul posto, sposta {stick} a sinistra o a destra.",
+            "Um Leon auf der Stelle zu drehen, bewege {stick} nach links oder rechts.",
+            "Para que Leon gire sobre sí mismo, mueve {stick} a izquierda o a derecha.",
+        ],
+    },
+    Other {
+        id: 0x648ef87a, // tutorialEnterAim
+        held: |_, t| t.aim_mode() == AimMode::Toggle,
+        text: [
+            "To enter aiming mode, press {aim}.",
+            "Pour passer en mode de visée, appuyez sur {aim}.",
+            "Per entrare in modalità di puntamento, premi {aim}.",
+            "Um in den Zielmodus zu wechseln, drücke {aim}.",
+            "Para apuntar, pulsa {aim}.",
+        ],
+    },
+    Other {
+        id: 0x39bbaafc, // tutorialAim
+        held: |h, t| h.is_some() && t.stick() == Stick::Right,
+        text: ["To aim, use {stick}.", "Pour viser, utilisez {stick}.", "Per mirare, usa {stick}.", "Um zu zielen, benutze {stick}.", "Para mover la mira, usa {stick}."],
+    },
+    Other {
+        id: 0x8c2df0e5, // mission1_Tap_Hint, line 2
+        held: |h, t| moved(t, Action::TurnAround) || key_moved(h, t, &[Action::StepHold, Action::MoveBack]),
+        text: [
+            "If you want to make a quick turn, press {turn} when you don't have a weapon readied.",
+            "Pour exécuter un demi-tour rapide, appuyez sur {turn} quand vous n'êtes pas en mode de visée.",
+            "Se vuoi voltarti velocemente, premi {turn} ad arma non puntata.",
+            "Wenn du dich schnell umdrehen willst, drücke {turn}. (Wenn du keine Waffe bereithältst.)",
+            "Si quieres dar un giro rápido, pulsa {turn} cuando no estés apuntando.",
+        ],
+    },
+];
+
+/// What turns Leon around: its own button, or Shift and the back key.
+fn turn(t: &Table, held: Held, lang: usize) -> String {
+    let own = t.prompt(Action::TurnAround);
+    let (hold, back) = (t.prompt(Action::StepHold), t.prompt(Action::MoveBack));
+    if own.is_some() || held.is_some() || hold.is_none() || back.is_none() {
+        return chosen(own, held, lang);
+    }
+    let shift = if moved(t, Action::StepHold) { chosen(hold, held, lang) } else { "[Shift]".into() };
+    format!("{shift} + {}", chosen(back, held, lang))
+}
+
+/// What stands for a name in braces: today's words for a button that is where
+/// it always was.
+fn slot(what: &str, held: Held, lang: usize, t: &Table) -> Option<String> {
+    let a = match what {
+        "act" => Action::Interact,
+        "reload" => Action::Reload,
+        "knife" => Action::Knife,
+        "aim" => Action::Aim,
+        "fire" => Action::Fire,
+        "forward" => Action::MoveForward,
+        "back" => Action::MoveBack,
+        "left" => Action::MoveLeft,
+        "right" => Action::MoveRight,
+        "turn" => return Some(turn(t, held, lang)),
+        "stick" => return Some(format!("[{}]", stick(t.stick(), lang))),
+        _ => return None,
+    };
+    match name(what, held, lang) {
+        Some(n) if !moved(t, a) => Some(n.into()),
+        _ => Some(chosen(t.prompt(a), held, lang)),
+    }
+}
+
 impl Text {
     /// The sentence to show. None: a name nobody knows (the test sees it).
-    fn say(&self, held: Held, lang: usize) -> Option<String> {
-        let list = if held.is_some() { self.pad.as_ref().unwrap_or(&self.keyboard) } else { &self.keyboard };
+    fn say(&self, held: Held, lang: usize, t: &Table) -> Option<String> {
+        let other = OTHERS.iter().find(|o| o.id == self.id && (o.held)(held, t)).map(|o| &o.text);
+        let list = if let Some(o) = other { o } else if held.is_some() { self.pad.as_ref().unwrap_or(&self.keyboard) } else { &self.keyboard };
         let mut out = String::new();
         let mut rest = list[lang];
         while let Some((before, after)) = rest.split_once('{') {
             let (what, after) = after.split_once('}')?;
             out += before;
-            out += name(what, held, lang)?;
+            out += &slot(what, held, lang, t)?;
             rest = after;
         }
         Some(out + rest)
@@ -118,12 +315,18 @@ impl Text {
 /// What was put in last.
 #[derive(Default)]
 struct State {
-    /// The texts made so far: (text, language, held) to its address.
-    made: HashMap<(usize, usize, Option<u8>), u32>,
+    /// The texts made so far and their addresses.
+    made: HashMap<String, u32>,
+    /// Those to show now, in the order of ALL, and what they were made for:
+    /// language, device, the bindings and the keyboard's letters.
+    now: Vec<Option<u32>>,
+    made_for: Option<Made>,
     /// Ids already reported as missing.
     missing: Vec<u32>,
     last: Option<(usize, Held)>,
 }
+
+type Made = (usize, Held, u32, String);
 
 static STATE: Mutex<Option<State>> = Mutex::new(None);
 
@@ -249,7 +452,24 @@ pub fn on_enter(h: &mut Host, addr: u32) {
     let held = (crate::notice::scheme(pads) == Scheme::Controller).then(device);
     let mut st = STATE.lock().unwrap();
     let st = st.get_or_insert_with(State::default);
-    let kind = held.map(|d| d as u8);
+    let b = bindings::now();
+    let table = b.of(if held.is_some() { Set::Controller } else { Set::Keyboard });
+    // (While the player is choosing buttons the old ones stay: every text made
+    // stays in the game's memory.)
+    let choosing = st.made_for.as_ref().is_some_and(|m| m.0 == lang && m.1 == held) && crate::settings_ui::choosing();
+    // (What can change in it: the keys' letters, the buttons a controller has.)
+    let names = ACTIONS.map(|a| table.prompt(a).map_or(String::new(), |b| chosen(Some(b), held, 0))).concat();
+    let want = (lang, held, bindings::version(), names);
+    if !choosing && st.made_for.as_ref() != Some(&want) {
+        st.now = ALL
+            .iter()
+            .map(|t| {
+                let s = t.say(held, lang, table)?;
+                Some(*st.made.entry(s).or_insert_with_key(|s| make(h, s)))
+            })
+            .collect();
+        st.made_for = Some(want);
+    }
     let mut put = 0;
     for (k, t) in ALL.iter().enumerate() {
         let Some(n) = number(h, t.id) else {
@@ -264,15 +484,7 @@ pub fn on_enter(h: &mut Host, addr: u32) {
         if old == NOT_LOADED {
             continue;
         }
-        let p = match st.made.get(&(k, lang, kind)) {
-            Some(&p) => p,
-            None => {
-                let Some(s) = t.say(held, lang) else { continue };
-                let p = make(h, &s);
-                st.made.insert((k, lang, kind), p);
-                p
-            }
-        };
+        let Some(p) = st.now.get(k).copied().flatten() else { continue };
         let new = p.wrapping_sub(base);
         if old != new {
             h.wr32(at, new);
@@ -513,13 +725,80 @@ mod tests {
         for t in &ALL {
             for held in HELD {
                 for lang in 0..5 {
-                    let s = t.say(held, lang).unwrap_or_else(|| panic!("{:#x} {held:?} {lang}", t.id));
+                    let s = t.say(held, lang, &Table::new(set(held))).unwrap_or_else(|| panic!("{:#x} {held:?} {lang}", t.id));
                     assert!(!s.contains(['{', '}']) && s.ends_with(['.', '!', ')']), "{s}");
                     assert!(s.chars().all(|c| c.is_ascii_graphic() || " àâäáçèéêëíîïñóôöùúûüßì¡òÜÖÄ\n".contains(c)), "{s}");
                     assert!(s.len() < 200, "{s}");
                 }
             }
         }
+    }
+
+    fn set(held: Held) -> Set {
+        if held.is_some() { Set::Controller } else { Set::Keyboard }
+    }
+
+    fn line(id: u32, held: Held, lang: usize, t: &Table) -> String {
+        ALL.iter().find(|t| t.id == id).unwrap().say(held, lang, t).unwrap()
+    }
+
+    /// Any button in any sentence: whole, short enough and in the game's font.
+    #[test]
+    fn every_text_with_every_button() {
+        use crate::window::Button::*;
+        let mut pad: Vec<Bind> = [A, B, X, Y, Back, LeftStick, RightStick, LeftShoulder, RightShoulder, DPadUp, DPadDown, DPadLeft, DPadRight, Paddle1, Paddle2, Paddle3, Paddle4, Touchpad].map(Bind::Button).into();
+        pad.extend([Bind::LeftTrigger, Bind::RightTrigger]);
+        pad.extend([crate::bindings::Dir::Up, crate::bindings::Dir::Down, crate::bindings::Dir::Left, crate::bindings::Dir::Right].map(Bind::OtherStick));
+        let mut keys: Vec<Bind> = (0..512).filter_map(Scancode::from_i32).map(Bind::Key).collect();
+        keys.extend([Mouse::Left, Mouse::Right, Mouse::Middle, Mouse::Side1, Mouse::Side2].map(Bind::Mouse));
+        keys.extend([Bind::WheelUp, Bind::WheelDown]);
+        for held in HELD {
+            for mode in [AimMode::Hold, AimMode::Toggle] {
+                for &b in if held.is_some() { &pad } else { &keys } {
+                    let mut table = Table::new(set(held));
+                    table.choose_aim_mode(mode);
+                    for a in ACTIONS {
+                        let _ = table.put(a, 0, b);
+                        let _ = table.clear(a, 1);
+                        for lang in 0..5 {
+                            for t in &ALL {
+                                let s = t.say(held, lang, &table).unwrap();
+                                assert!(!s.contains(['{', '}', '=', '&', '|', '?']) && !s.contains("[]") && s.len() < 200, "{s}");
+                                assert!(s.chars().all(|c| in_font(c) || "[]\n".contains(c)), "{s}");
+                            }
+                        }
+                        table.reset();
+                        table.choose_aim_mode(mode);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn changed_buttons_in_brackets() {
+        let door = 0x09d6e079;
+        let mut t = Table::new(Set::Keyboard);
+        t.put(Action::Interact, 0, Bind::Key(Scancode::Kp4)).unwrap();
+        assert_eq!(line(door, None, 0, &t), "To open a door, press [Num 4]. To kick the door open, press [Num 4] again whilst the door is swinging open.");
+        t.clear(Action::Interact, 0);
+        assert!(line(door, None, 1, &t).starts_with("Pour ouvrir une porte, appuyez sur [aucune]."));
+        // The reload hint is as ever.
+        assert_eq!(line(0xe0338f3c, None, 0, &t), "To reload a weapon quickly, press R.");
+        t.put(Action::MoveBack, 0, Bind::Key(Scancode::G)).unwrap();
+        assert_eq!(line(0x67903a3c, None, 0, &t), "To move Leon forwards or backwards, press W or [G].".replace("W", "[W]"));
+        assert!(line(0x8c2df0e5, None, 0, &t).contains("press [Shift] + [G] when"));
+        t.put(Action::TurnAround, 0, Bind::Mouse(Mouse::Side1)).unwrap();
+        assert!(line(0x8c2df0e5, None, 0, &t).contains("press [Mouse 4] when"));
+        t.choose_aim_mode(AimMode::Toggle);
+        assert_eq!(line(0x648ef87a, None, 3, &t), "Um in den Zielmodus zu wechseln, drücke die rechte Maustaste.");
+        let mut t = Table::new(Set::Controller);
+        t.choose_stick(Stick::Right);
+        assert_eq!(line(0x39bbaafc, Some(Device::Xbox), 1, &t), "Pour viser, utilisez [Stick droit].");
+        t.put(Action::TurnAround, 0, Bind::OtherStick(crate::bindings::Dir::Down)).unwrap();
+        assert!(line(0x8c2df0e5, Some(Device::Xbox), 0, &t).ends_with("down] when you don't have a weapon readied."));
+        t.put(Action::Reload, 0, Bind::Button(crate::window::Button::B)).unwrap();
+        assert_eq!(line(0xe0338f3c, Some(Device::Ps5), 0, &t), "To reload a weapon quickly, press [Circle].");
     }
 
     /// The hints light no control, and nothing else is answered for the game.

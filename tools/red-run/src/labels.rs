@@ -82,6 +82,8 @@ pub enum Word {
     No,
     On,
     Off,
+    Set,
+    Default,
 }
 
 /// A word in the order of tutorial.rs's languages (English, French, Italian,
@@ -90,7 +92,7 @@ pub enum Word {
 type Row = (Word, [&'static str; 5], u32, &'static str);
 
 #[rustfmt::skip]
-const WORDS: [Row; 52] = [
+const WORDS: [Row; 54] = [
     (Word::Move, ["Move", "Bouger", "Muovi", "Bewegen", "Mover"], 0, ""),
     (Word::Scroll, ["Scroll", "Défiler", "Scorri", "Scrollen", "Mover"], 0, ""),
     (Word::Adjust, ["Adjust", "Régler", "Regola", "Ändern", "Ajustar"], 0, ""),
@@ -143,6 +145,8 @@ const WORDS: [Row; 52] = [
     (Word::No, ["No", "Non", "No", "Nein", "No"], 0x500bd9ed, "figs"),
     (Word::On, ["On", "Oui", "Sì", "Ein", "Sí"], 0x500bda0d, "igs"),
     (Word::Off, ["Off", "Non", "No", "Aus", "No"], 0x51871b0b, "igs"),
+    (Word::Set, ["Set", "Choisir", "Imposta", "Belegen", "Asignar"], 0, ""),
+    (Word::Default, ["Default", "Défaut", "Predef.", "Original", "Inicial"], 0, ""),
 ];
 
 /// The languages' letters in WORDS.
@@ -221,6 +225,60 @@ const PAGES: &[[&str; 5]] = &[
     ["Turn around", "Demi-tour", "Voltati", "Umdrehen", "Media vuelta"],
     ["Aiming - Dodge", "En visée : esquiver", "In mira: schiva", "Beim Zielen: ausweichen", "Al apuntar: esquivar"],
     ["Aiming - Step fwd / back", "En visée : avancer / reculer", "In mira: avanti / indietro", "Beim Zielen: vor / zurück", "Al apuntar: avanzar / atrás"],
+    // The same with the player's own buttons (controls_rows.rs); the short ones
+    // are for a row that would leave the panel.
+    ["Aim", "Viser", "Mira", "Zielen", "Apuntar"],
+    ["Aim (hold {})", "Viser (maintenir {})", "Mira (tieni {})", "Zielen ({} halten)", "Apuntar (mantener {})"],
+    ["Aiming - Step forward", "En visée : avancer", "In mira: avanti", "Beim Zielen: vor", "Al apuntar: avanzar"],
+    ["Aiming - Dodge left", "En visée : esquive gauche", "In mira: schiva a sinistra", "Beim Zielen: links ausweichen", "Al apuntar: esquivar izquierda"],
+    ["Aiming - Dodge right", "En visée : esquive droite", "In mira: schiva a destra", "Beim Zielen: rechts ausweichen", "Al apuntar: esquivar derecha"],
+    ["Aiming - Step", "En visée : pas", "In mira: passo", "Beim Zielen: Schritt", "Al apuntar: paso"],
+    ["Fire / slash", "Tirer / couper", "Spara / taglia", "Feuer / Hieb", "Disparar / cortar"],
+    ["Step forward", "Pas en avant", "Passo avanti", "Schritt vor", "Paso adelante"],
+    ["Dodge left", "Esquive gauche", "Schiva a sinistra", "Links ausweichen", "Esquivar izquierda"],
+    ["Dodge right", "Esquive droite", "Schiva a destra", "Rechts ausweichen", "Esquivar derecha"],
+    ["Dodge", "Esquiver", "Schiva", "Ausweichen", "Esquivar"],
+    ["Step fwd / back", "Pas avant / arrière", "Passo avanti / ind.", "Schritt vor / zurück", "Paso adel. / atrás"],
+    ["More: Recomp settings", "Suite : Options Recomp", "Altro: Opzioni Recomp", "Mehr: Recomp-Optionen", "Más: Ajustes Recomp"],
+    // The Controls page (customize.rs); {a} is an action, {b} a button.
+    ["CONTROLS", "TOUCHES", "COMANDI", "STEUERUNG", "CONTROLES"],
+    ["Move forward", "Avancer", "Avanti", "Vorwärts", "Avanzar"],
+    ["Move back", "Reculer", "Indietro", "Rückwärts", "Retroceder"],
+    ["Turn left", "Tourner à gauche", "Gira a sinistra", "Links drehen", "Girar a la izquierda"],
+    ["Turn right", "Tourner à droite", "Gira a destra", "Rechts drehen", "Girar a la derecha"],
+    ["Move with", "Se déplacer avec", "Muovi con", "Bewegen mit", "Moverse con"],
+    ["Aim mode", "Mode de visée", "Modalità mira", "Zielmodus", "Modo de apuntar"],
+    ["Step / dodge (hold)", "Pas / esquive (maintenir)", "Passo / schivata (tieni)", "Schritt / Ausweichen (halten)", "Paso / esquiva (mantener)"],
+    ["Turn around / step back", "Demi-tour / reculer", "Voltati / passo indietro", "Umdrehen / Schritt zurück", "Media vuelta / paso atrás"],
+    ["Controls picture", "Image des touches", "Schema dei comandi", "Steuerungsbild", "Imagen de controles"],
+    ["In menus", "Dans les menus", "Nei menu", "In Menüs", "En los menús"],
+    ["Previous page", "Page précédente", "Pagina precedente", "Vorige Seite", "Página anterior"],
+    ["Next page", "Page suivante", "Pagina successiva", "Nächste Seite", "Página siguiente"],
+    ["Map: floor up", "Carte : étage +", "Mappa: piano su", "Karte: Etage hoch", "Mapa: subir piso"],
+    ["Map: floor down", "Carte : étage -", "Mappa: piano giù", "Karte: Etage runter", "Mapa: bajar piso"],
+    ["Reset these buttons", "Réinitialiser ces touches", "Ripristina questi tasti", "Diese Tasten zurücksetzen", "Restablecer estos botones"],
+    ["Left stick", "Stick gauche", "Levetta sinistra", "Linker Stick", "Stick izquierdo"],
+    ["Right stick", "Stick droit", "Levetta destra", "Rechter Stick", "Stick derecho"],
+    ["Hold", "Maintenir", "Tieni", "Halten", "Mantener"],
+    ["Toggle", "Basculer", "Premi", "Umschalten", "Alternar"],
+    ["Press a button", "Appuyez...", "Premi un pulsante", "Taste drücken", "Pulsa un botón"],
+    ["Press a key", "Appuyez...", "Premi un tasto", "Taste drücken", "Pulsa una tecla"],
+    ["{a} moved to {b}.", "{a} : maintenant {b}.", "{a}: ora {b}.", "{a}: jetzt {b}.", "{a}: ahora {b}."],
+    ["{a} has no button now.", "{a} : plus de touche.", "{a}: nessun tasto.", "{a}: keine Taste mehr.", "{a}: sin botón."],
+    ["{a} is now on {b}.", "{a} : {b}.", "{a}: {b}.", "{a}: {b}.", "{a}: {b}."],
+    ["{a} is now only on {b}.", "{a} : il ne reste que {b}.", "{a}: resta solo {b}.", "{a}: nur noch {b}.", "{a}: solo queda {b}."],
+    ["{a}: {b}.", "{a} : {b}.", "{a}: {b}.", "{a}: {b}.", "{a}: {b}."],
+    ["While it has none, {b} does it: the way here must stay.", "Sans touche, {b} la remplace : l'accès à cette page doit rester.", "Senza tasto, lo fa {b}: questa pagina deve restare raggiungibile.", "Ohne Taste übernimmt {b}: Diese Seite muss erreichbar bleiben.", "Sin botón, lo hace {b}: esta página debe seguir accesible."],
+    ["Not on this controller: {b} does it too.", "Absent de cette manette : {b} marche aussi.", "Non su questo controller: funziona anche {b}.", "Nicht an diesem Controller: {b} geht auch.", "No está en este mando: {b} también vale."],
+    ["That one belongs to the system.", "Réservé au système.", "Riservato al sistema.", "Vom System belegt.", "Reservado al sistema."],
+    ["Menus need that one.", "Les menus en ont besoin.", "Serve nei menu.", "Wird in Menüs gebraucht.", "Los menús lo necesitan."],
+    ["The wheel can't be held.", "La molette ne peut pas être maintenue.", "La rotellina non si può tenere premuta.", "Das Mausrad kann man nicht halten.", "La rueda no se puede mantener."],
+    ["That stick moves Leon.", "Ce stick déplace Leon.", "Questa levetta muove Leon.", "Dieser Stick bewegt Leon.", "Ese stick mueve a Leon."],
+    ["Connect a controller first.", "Branchez d'abord une manette.", "Collega prima un controller.", "Schließe zuerst einen Controller an.", "Conecta antes un mando."],
+    ["Reset the controller's buttons?", "Réinitialiser la manette ?", "Ripristinare il controller?", "Controller zurücksetzen?", "¿Restablecer el mando?"],
+    ["Reset the keyboard and mouse?", "Réinitialiser clavier et souris ?", "Ripristinare tastiera e mouse?", "Tastatur und Maus zurücksetzen?", "¿Restablecer teclado y ratón?"],
+    ["Choose your own buttons and keys.", "Choisissez vos propres touches.", "Scegli i tuoi pulsanti e tasti.", "Wähle deine eigenen Tasten.", "Elige tus propios botones y teclas."],
+    ["Buttons are reset on the Controls page.", "Les touches se réinitialisent dans Touches.", "I comandi si ripristinano in Comandi.", "Tasten setzt du unter Steuerung zurück.", "Los botones se restablecen en Controles."],
 ];
 
 /// One of the port's own texts, by its English; anything else as it is.

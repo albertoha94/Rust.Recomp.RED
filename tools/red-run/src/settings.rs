@@ -234,6 +234,24 @@ impl Settings {
         true
     }
 
+    /// A part of the file that isn't a setting of the page's kind: the buttons
+    /// ("controls", bindings.rs), or None.
+    pub fn other(&self, key: &str) -> Option<&Value> {
+        self.saved.get(key)
+    }
+
+    /// Puts it in the file; None takes it out.
+    pub fn set_other(&mut self, key: &str, value: Option<Value>, now: f64) {
+        if self.saved.get(key) == value.as_ref() {
+            return;
+        }
+        match value {
+            Some(v) => self.saved.insert(key.into(), v),
+            None => self.saved.remove(key),
+        };
+        self.unsaved = Some(now);
+    }
+
     /// Writes a change that has waited long enough (`now`), or any (None).
     pub fn write(&mut self, now: Option<f64>) {
         if !self.unsaved.is_some_and(|t| now.is_none_or(|now| now - t >= WRITE_AFTER)) {
@@ -315,6 +333,14 @@ pub fn waits(key: Key) -> bool {
 
 pub fn set(key: Key, value: i32, now: f64) -> bool {
     with(|s| s.set(key, value, now))
+}
+
+pub fn other(key: &str) -> Option<Value> {
+    with(|s| s.other(key).cloned())
+}
+
+pub fn set_other(key: &str, value: Option<Value>, now: f64) {
+    with(|s| s.set_other(key, value, now));
 }
 
 /// The last change couldn't be written.
@@ -412,6 +438,27 @@ mod tests {
         s.write(None);
         let v: Value = serde_json::from_str(&std::fs::read_to_string(&f).unwrap()).unwrap();
         assert_eq!(v, serde_json::json!({ "frame_rate": 120, "hud": { "size": 2 }, "volume": 40, "laser_color": "blue" }));
+    }
+
+    #[test]
+    fn other_parts_of_the_file() {
+        let f = folder("other").join(FILE);
+        std::fs::write(&f, r#"{"controls": {"keyboard": {"reload": ["G"]}}, "volume": 40}"#).unwrap();
+        let mut s = Settings::new(Some(f.clone()), Given::default());
+        // A setting changes: the buttons stay.
+        assert!(s.set(Volume, 30, 0.0));
+        s.write(None);
+        let mut s = Settings::new(Some(f.clone()), Given::default());
+        assert_eq!(s.other("controls"), Some(&serde_json::json!({ "keyboard": { "reload": ["G"] } })));
+        s.set_other("controls", Some(serde_json::json!({ "controller": {} })), 1.0);
+        s.write(None);
+        assert_eq!(Settings::new(Some(f.clone()), Given::default()).other("controls"), Some(&serde_json::json!({ "controller": {} })));
+        // The same again isn't a change; None takes it out.
+        s.set_other("controls", Some(serde_json::json!({ "controller": {} })), 2.0);
+        assert!(s.unsaved.is_none());
+        s.set_other("controls", None, 3.0);
+        s.write(None);
+        assert_eq!(std::fs::read_to_string(&f).unwrap().split_whitespace().collect::<String>(), "{\"volume\":30}");
     }
 
     #[test]

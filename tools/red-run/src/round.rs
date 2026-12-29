@@ -10,7 +10,9 @@
 //! itself on its next step, never by a touch.
 
 use crate::actions::{self, Act as Rail, Confirm, Pad, Scheme};
+use crate::bindings::Action;
 use crate::gfx::Ui;
+use crate::glyphs;
 use crate::labels::{self, Word};
 use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 use crate::screens::Screen;
@@ -102,10 +104,10 @@ impl Button {
                 let h = if scheme == Scheme::Keyboard { 14.0 } else { actions::PROMPT };
                 ui.extend(actions::prompt(scheme, "Backspace", Pad::Face(left), key, h));
             }
-            // Q / E, LB / RB (mock approved 2026-12-20); the arrows and the
+            // The player's page keys, Q / E, LB / RB (mock approved 2026-12-20); the arrows and the
             // D-pad still turn pages too.
-            Act::Prev => ui.extend(actions::prompt(scheme, "Q", Pad::Pill("LB"), key, actions::PROMPT)),
-            Act::Next => ui.extend(actions::prompt(scheme, "E", Pad::Pill("RB"), key, actions::PROMPT)),
+            Act::Prev => ui.extend(glyphs::prompt(scheme, Action::PrevPage, key, actions::PROMPT)),
+            Act::Next => ui.extend(glyphs::prompt(scheme, Action::NextPage, key, actions::PROMPT)),
         }
         let w = crate::gfx::label_width(self.word.text(), self.size);
         ui.push(Ui::Label((cx - w / 2.0, p[1] + 28.0), self.word.text().into(), self.size, rgba(WHITE, 1.0)));

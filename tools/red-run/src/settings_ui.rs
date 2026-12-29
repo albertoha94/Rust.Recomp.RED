@@ -15,7 +15,7 @@
 
 use crate::gfx::{label_width, Ui};
 use crate::labels::{say, Word};
-use crate::palette::{rgba, ACCENT_HI, WHITE};
+use crate::palette::{rgba, ACCENT_HI, INK, WHITE};
 use crate::settings::{self, From, Key, KEYS};
 use crate::{gamefont, Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
@@ -53,6 +53,11 @@ static OPENING: AtomicU32 = AtomicU32::new(0);
 static SHOWN: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 /// The page as input.rs last built it, and its box.
 static PAGE: Mutex<(Vec<Ui>, Option<[f32; 4]>)> = Mutex::new((Vec::new(), None));
+/// The page behind it is up instead: "Controls" (customize.rs).
+static CONTROLS_UP: AtomicBool = AtomicBool::new(false);
+/// Which picture PAGE has: Recomp settings 1, Controls 2 and more
+/// (customize.rs `picture`).
+static PICTURE: AtomicU32 = AtomicU32::new(1);
 
 pub fn hooks() -> [u32; 2] {
     [TITLE_OPTIONS, PHONE_OPTIONS]
@@ -72,6 +77,7 @@ pub fn on_enter(h: &Host, c: &mut Cpu, addr: u32, frame: u64) {
     match kind {
         1 => {
             OPEN.store(false, Relaxed);
+            CONTROLS_UP.store(false, Relaxed);
             HIDDEN.store(false, Relaxed);
             IN_PHONE.store(addr == PHONE_OPTIONS, Relaxed);
         }
@@ -164,6 +170,23 @@ pub fn open() {
 
 pub fn close() {
     OPEN.store(false, Relaxed);
+    CONTROLS_UP.store(false, Relaxed);
+}
+
+/// To "Controls", or back from it.
+pub fn set_controls(up: bool) {
+    CONTROLS_UP.store(up, Relaxed);
+}
+
+/// The page where buttons are chosen is up.
+pub fn choosing() -> bool {
+    is_open() && CONTROLS_UP.load(Relaxed)
+}
+
+/// Which picture is in the frame being presented, for the fades: 0 is the
+/// game's Options.
+pub fn picture(frame: u64) -> Option<u32> {
+    drawn_in(frame).map(|page| if page { PICTURE.load(Relaxed) } else { 0 })
 }
 
 /// The page is up (asked for, over Options).
@@ -210,13 +233,22 @@ pub fn focus() -> Option<[f32; 4]> {
 /// Builds the page: `sel` the row with the box.
 pub fn build(view: &View, sel: Option<usize>, pad: bool, phone: bool) {
     *PAGE.lock().unwrap() = (page(view, sel, pad, if phone { &PHONE } else { &TITLE }), sel.map(|r| box_rect(r, phone)));
+    PICTURE.store(1, Relaxed);
+}
+
+/// The same with "Controls" (customize.rs).
+pub fn build_controls(page: &crate::customize::Page, now: f64) {
+    *PAGE.lock().unwrap() = (page.ui(now), Some(page.rect()));
+    PICTURE.store(2 + page.picture() as u32, Relaxed);
 }
 
 // ------------------------------------------------------------- the values
 
-/// The rows: KEYS in their order, then "Reset to defaults".
+/// The rows: KEYS in their order, then "Controls" and "Reset to defaults",
+/// beside each other on the last line.
 pub const VOLUME: usize = 4;
-pub const RESET: usize = KEYS.len();
+pub const CONTROLS: usize = KEYS.len();
+pub const RESET: usize = KEYS.len() + 1;
 /// One step of the volume.
 const VOLUME_STEP: i32 = 5;
 
@@ -246,8 +278,9 @@ impl View {
     pub fn enabled(&self, row: usize) -> bool {
         match row {
             0 => !self.gaming,
-            RESET => (0..RESET).any(|r| self.resets(r) && self.values[r] != KEYS[r].default()),
-            r => r < RESET && self.given[r].is_none(),
+            CONTROLS => true,
+            RESET => (0..CONTROLS).any(|r| self.resets(r) && self.values[r] != KEYS[r].default()),
+            r => r < CONTROLS && self.given[r].is_none(),
         }
     }
 
@@ -265,9 +298,23 @@ impl View {
         (0..=RESET).filter(|&r| self.enabled(r)).count() > 1
     }
 
-    /// The next one above (-1) or below (1).
+    /// The next one above (-1) or below (1); from either of the last line's up
+    /// to the row over it, and down to "Controls".
     pub fn next(&self, row: usize, dy: i32) -> Option<usize> {
+        if row >= CONTROLS {
+            return (0..CONTROLS).rev().find(|&r| dy < 0 && self.enabled(r));
+        }
         if dy < 0 { (0..row).rev().find(|&r| self.enabled(r)) } else { (row + 1..=RESET).find(|&r| self.enabled(r)) }
+    }
+
+    /// The other one of the last line's two, to the left (-1) or right (1).
+    pub fn beside(&self, row: usize, dx: i32) -> Option<usize> {
+        match row {
+            CONTROLS if dx > 0 => Some(RESET),
+            RESET if dx < 0 => Some(CONTROLS),
+            _ => None,
+        }
+        .filter(|&r| self.enabled(r))
     }
 
     /// The row's value `n` steps to the right (left: negative), up to its
@@ -319,9 +366,23 @@ const KNOB: f32 = 28.4;
 const UP: f32 = 5.0;
 const UNDER: f32 = 10.0;
 
+/// The last line's buttons: "Controls" takes this much of it, with a gap to the
+/// other; their height.
+const CONTROLS_W: f32 = 140.0;
+const BUTTON_GAP: f32 = 4.0;
+const BUTTON_H: f32 = 25.0;
+
 impl Style {
     fn middle(&self, row: usize) -> f32 {
-        self.first + self.step * row as f32
+        self.first + self.step * row.min(CONTROLS) as f32
+    }
+
+    /// One of the last line's two buttons.
+    fn button(&self, row: usize) -> [f32; 4] {
+        let (x0, x1) = if self.phone { (50.0, 430.0) } else { (54.2, 426.0) };
+        let part = x0 + CONTROLS_W;
+        let (a, b) = if row == CONTROLS { (x0 + 3.0, part - BUTTON_GAP / 2.0) } else { (part + BUTTON_GAP / 2.0, x1 - 3.0) };
+        [a, self.middle(row) - BUTTON_H / 2.0, b - a, BUTTON_H]
     }
 
     /// Room for a row's name, up to what is right of it.
@@ -347,6 +408,9 @@ fn style(phone: bool) -> &'static Style {
 
 /// Where the box goes around a row.
 pub fn box_rect(row: usize, phone: bool) -> [f32; 4] {
+    if row >= CONTROLS {
+        return style(phone).button(row);
+    }
     let cy = style(phone).middle(row);
     if phone { [50.0, cy - 16.0, 380.0, 32.0] } else { [54.2, cy - 16.5, 371.8, 33.0] }
 }
@@ -359,14 +423,16 @@ pub enum Part {
     /// A side of the switch: its value.
     Side(i32),
     Track,
-    Reset,
+    /// One of the last line's buttons.
+    Button,
 }
 
 /// The row at a point of the screen, whether it can be changed or not.
 pub fn row_at(p: (f32, f32), phone: bool) -> Option<usize> {
     let s = style(phone);
     let i = ((p.1 - s.first) / s.step + 0.5).floor();
-    ((s.row.0..s.row.0 + s.row.1).contains(&p.0) && (0.0..=RESET as f32).contains(&i)).then_some(i as usize)
+    let row = ((s.row.0..s.row.0 + s.row.1).contains(&p.0) && (0.0..=CONTROLS as f32).contains(&i)).then_some(i as usize)?;
+    Some(if row == CONTROLS && p.0 >= s.button(RESET)[0] - BUTTON_GAP / 2.0 { RESET } else { row })
 }
 
 /// What is there to press at a point of row `row`.
@@ -374,7 +440,7 @@ pub fn part_at(row: usize, (x, _): (f32, f32), phone: bool) -> Option<Part> {
     let s = style(phone);
     let on = |x0: f32, w: f32| (x0..x0 + w).contains(&x);
     match row {
-        RESET => Some(Part::Reset),
+        CONTROLS | RESET => Some(Part::Button),
         VOLUME => on(s.track - 4.0, TRACK + 8.0).then_some(Part::Track),
         0 => on(s.switch, SWITCH.0).then(|| Part::Side((x < s.switch + SWITCH.0 / 2.0) as i32)),
         _ if on(s.arrows[0], ARROW) => Some(Part::Arrow(-1)),
@@ -398,6 +464,7 @@ fn name(row: usize) -> &'static str {
         Some(Key::Sharpness) => "Sharpness",
         Some(Key::Laser) => "Laser color",
         Some(Key::Volume) => "Overall volume",
+        None if row == CONTROLS => "Controls",
         None => "Reset to defaults",
     }
 }
@@ -444,16 +511,23 @@ fn line(view: &View, sel: Option<usize>, pad: bool) -> &'static str {
         Some(2) => "Auto fits your screen. Lower it if the game is slow.",
         Some(3) => "The beam and the dot when you aim.",
         Some(VOLUME) => "Music, effects and the movie together.",
+        Some(CONTROLS) => "Choose your own buttons and keys.",
         Some(RESET) => "Puts every setting on this page back.",
         _ => "",
     }
 }
 
+/// The same in the language: Reset says that it leaves the buttons alone.
+fn full_line(view: &View, sel: Option<usize>, pad: bool) -> String {
+    let t = say(line(view, sel, pad));
+    if sel == Some(RESET) && !view.failed { format!("{t} {}", say("Buttons are reset on the Controls page.")) } else { t.into() }
+}
+
 // ------------------------------------------------------------ the drawing
 
-const GAME_WHITE: [f32; 3] = [0.81, 0.81, 0.81];
-const TEAL: [f32; 3] = [0.455, 0.69, 0.69];
-const YELLOW: [f32; 3] = [0.81, 0.81, 0.255];
+pub const GAME_WHITE: [f32; 3] = [0.81, 0.81, 0.81];
+pub const TEAL: [f32; 3] = [0.455, 0.69, 0.69];
+pub const YELLOW: [f32; 3] = [0.81, 0.81, 0.255];
 /// The opacity of what can't be chosen: an arrow at the last value, the
 /// switch's other side, Reset with nothing to reset; a row set from outside.
 const ARROW_OFF: f32 = 0.28;
@@ -466,15 +540,26 @@ fn game(ui: &mut Vec<Ui>, text: &str, x: f32, cy: f32, c: [f32; 3], a: f32) {
     ui.push(gamefont::line((x, cy), text, 1.0, rgba(c, a)));
 }
 
-fn centred(ui: &mut Vec<Ui>, text: &str, cx: f32, cy: f32, c: [f32; 3], a: f32) {
+pub fn centred(ui: &mut Vec<Ui>, text: &str, cx: f32, cy: f32, c: [f32; 3], a: f32) {
     game(ui, text, cx - gamefont::width(text) / 2.0, cy, c, a);
 }
 
 /// The game's band or line: strongest in the middle, gone `reach` to each side.
-fn sides(ui: &mut Vec<Ui>, y: f32, h: f32, reach: f32, c: [f32; 4]) {
+pub fn sides(ui: &mut Vec<Ui>, y: f32, h: f32, reach: f32, c: [f32; 4]) {
     let none = [c[0], c[1], c[2], 0.0];
     ui.push(Ui::Across([240.0 - reach, y, reach, h], none, c));
     ui.push(Ui::Across([240.0, y, reach, h], c, none));
+}
+
+/// The line under a row, bell-shaped as the game's.
+pub fn bell(ui: &mut Vec<Ui>, y: f32, h: f32, a: f32) {
+    const REACH: f32 = 180.0;
+    let bell = |d: f32| [1.0, 1.0, 1.0, a * (-d * d / (2.0 * 60.0 * 60.0)).exp()];
+    let part = REACH / 9.0;
+    for i in 0..18 {
+        let x = i as f32 * part - REACH;
+        ui.push(Ui::Across([240.0 + x, y, part, h], bell(x), bell(x + part)));
+    }
 }
 
 /// A phone row's frame.
@@ -525,26 +610,34 @@ fn beam(ui: &mut Vec<Ui>, x: f32, cy: f32, c: [f32; 3], a: f32) {
     ui.push(Ui::Circle(dot, 1.2, rgba([1.0; 3], 0.9 * a)));
 }
 
+/// One of the last line's two buttons.
+fn button(ui: &mut Vec<Ui>, s: &Style, row: usize, on: bool) {
+    let r = s.button(row);
+    let [x, y, w, h] = r;
+    ui.push(Ui::Rect(r, if s.phone { rgba(INK, 0.5) } else { rgba([0.149, 0.173, 0.176], 0.5) }));
+    for e in [[x, y, w, 0.7], [x, y + h - 0.7, w, 0.7], [x, y + 0.7, 0.7, h - 1.4], [x + w - 0.7, y + 0.7, 0.7, h - 1.4]] {
+        ui.push(Ui::Rect(e, rgba(s.ink, 0.62)));
+    }
+    let (text, k) = (say(name(row)), button_size(row, w));
+    ui.push(gamefont::line((x + w / 2.0 - gamefont::width(text) * k / 2.0, y + h / 2.0), text, k, rgba(s.ink, if on { 1.0 } else { RESET_OFF })));
+}
+
+fn button_size(row: usize, w: f32) -> f32 {
+    if gamefont::width(say(name(row))) <= w - 10.0 { 1.0 } else { 0.87 }
+}
+
 fn draw_row(ui: &mut Vec<Ui>, view: &View, row: usize, s: &Style) {
     let (cy, on) = (s.middle(row), view.enabled(row));
     if s.phone {
         phone_band(ui, cy - s.step / 2.0);
     } else {
         sides(ui, cy - 16.0, 32.0, 190.0, [0.0, 0.0, 0.0, 0.95]);
-        // The line, bell-shaped as the game's.
-        const REACH: f32 = 180.0;
-        let bell = |d: f32| [1.0, 1.0, 1.0, 0.8 * (-d * d / (2.0 * 60.0 * 60.0)).exp()];
-        let part = REACH / 9.0;
-        for i in 0..18 {
-            let x = i as f32 * part - REACH;
-            ui.push(Ui::Across([240.0 + x, cy + 15.4, part, 1.1], bell(x), bell(x + part)));
-        }
+        bell(ui, cy + 15.4, 1.1, 0.8);
+    }
+    if row == CONTROLS {
+        return [CONTROLS, RESET].into_iter().for_each(|r| button(ui, s, r, view.enabled(r)));
     }
     let name = say(name(row));
-    if row == RESET {
-        let a = if on { 1.0 } else { RESET_OFF };
-        return if s.phone { centred(ui, name, 240.0, cy, s.ink, a) } else { game(ui, name, s.name, cy, s.ink, a) };
-    }
     let sub = source(view, row);
     let name_y = if sub.is_some() { cy - UP } else { cy };
     let (name_a, a) = if on { (1.0, 1.0) } else { (NAME_OFF, VALUE_OFF) };
@@ -582,10 +675,10 @@ fn page(view: &View, sel: Option<usize>, pad: bool, s: &Style) -> Vec<Ui> {
         sides(&mut ui, 64.6, 23.7, 190.0, [0.0, 0.0, 0.0, 0.95]);
         centred(&mut ui, say("RECOMP SETTINGS"), 240.0, 76.4, YELLOW, 1.0);
     }
-    for row in 0..=RESET {
+    for row in 0..=CONTROLS {
         draw_row(&mut ui, view, row, s);
     }
-    ui.push(Ui::Label(s.line, say(line(view, sel, pad)).into(), 12.0, rgba(WHITE, 1.0)));
+    crate::customize::text_line(&mut ui, s.line, &full_line(view, sel, pad));
     ui
 }
 
@@ -601,9 +694,11 @@ mod tests {
     fn the_box_skips_what_cant_be_changed() {
         let mut v = view();
         // All at their defaults: Reset has nothing to do.
-        assert_eq!((v.first(), v.next(0, -1), v.next(VOLUME, 1)), (Some(0), None, None));
+        assert_eq!((v.first(), v.next(0, -1), v.next(VOLUME, 1)), (Some(0), None, Some(CONTROLS)));
+        assert_eq!((v.beside(CONTROLS, 1), v.next(CONTROLS, -1), v.next(CONTROLS, 1)), (None, Some(VOLUME), None));
         v.values[3] = 1;
-        assert_eq!(v.next(VOLUME, 1), Some(RESET));
+        assert_eq!((v.next(VOLUME, 1), v.beside(CONTROLS, 1), v.beside(RESET, -1), v.beside(RESET, 1)), (Some(CONTROLS), Some(RESET), Some(CONTROLS), None));
+        assert_eq!((v.next(RESET, -1), v.next(RESET, 1)), (Some(VOLUME), None));
         // Set from outside: skipped, and Reset isn't for it.
         v.given[3] = Some((1, From::Start));
         assert_eq!((v.next(2, 1), v.enabled(RESET)), (Some(VOLUME), false));
@@ -613,7 +708,7 @@ mod tests {
         v.gaming = true;
         assert_eq!(v.first(), Some(1));
         v.given = [Some((1, From::Start)); KEYS.len()];
-        assert!(v.first().is_none() && !v.several());
+        assert!(v.first() == Some(CONTROLS) && !v.several() && v.next(CONTROLS, -1).is_none());
     }
 
     #[test]
@@ -641,7 +736,7 @@ mod tests {
             }
             assert_eq!((at(1, s.arrows[0] + 14.0), at(2, s.arrows[1] + 14.0)), (Some(Part::Arrow(-1)), Some(Part::Arrow(1))));
             assert_eq!((at(0, s.switch + 20.0), at(0, s.switch + 90.0)), (Some(Part::Side(1)), Some(Part::Side(0))));
-            assert_eq!((at(1, 80.0), at(RESET, 80.0), at(VOLUME, s.track + 50.0)), (None, Some(Part::Reset), Some(Part::Track)));
+            assert_eq!((at(1, 80.0), at(RESET, 80.0), at(VOLUME, s.track + 50.0)), (None, Some(Part::Button), Some(Part::Track)));
             assert!(row_at((20.0, s.middle(2)), phone).is_none() && row_at((240.0, 40.0), phone).is_none() && row_at((240.0, 310.0), phone).is_none());
             for v in 0..=100 {
                 assert_eq!(volume_at(s.knob(v as f32), phone), v);
@@ -662,7 +757,7 @@ mod tests {
                         assert!(w <= s.arrows[1] - s.arrows[0] - ARROW, "{} {w}", text(row, v, 8));
                     }
                 }
-                for row in 0..RESET {
+                for row in 0..CONTROLS {
                     let name = say(name(row));
                     let (w, room) = (gamefont::width(name), s.name_room(row));
                     let k = gamefont::fit(name, room);
@@ -673,7 +768,10 @@ mod tests {
                 for w in [Word::On, Word::Off] {
                     assert!(gamefont::width(w.text()) <= SWITCH.0 / 2.0 - 4.0, "{}", w.text());
                 }
-                assert!(gamefont::width(say(name(RESET))) <= 320.0);
+                for row in [CONTROLS, RESET] {
+                    let w = s.button(row)[2];
+                    assert!(gamefont::width(say(name(row))) * button_size(row, w) <= w - 10.0, "{}", say(name(row)));
+                }
                 assert!(s.percent - gamefont::width("100 %") > s.knob(100.0) + KNOB / 2.0 - 1.0);
                 let mut v = view();
                 for failed in [false, true] {
@@ -682,7 +780,7 @@ mod tests {
                         for sel in 0..=RESET {
                             let t = line(&v, Some(sel), pad);
                             assert!(l == 0 || t != say(t), "{t}");
-                            assert!(s.line.0 + label_width(say(t), 12.0) <= 431.0, "{}", say(t));
+                            assert!(crate::customize::text_lines(&full_line(&v, Some(sel), pad)) <= if sel == RESET { 2 } else { 1 }, "{}", say(t));
                         }
                     }
                 }

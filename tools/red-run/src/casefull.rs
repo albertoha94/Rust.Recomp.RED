@@ -24,10 +24,11 @@
 //!   The phone's set-up (0xa8c00) takes its first page from two calls, whose
 //!   page number is changed to Items: the Map is never up.
 
-use crate::actions::{self, Pad, Scheme};
+use crate::actions::{self, Scheme};
 use crate::gfx::{label_width, Ui};
+use crate::glyphs;
 use crate::labels::{self, Word};
-use crate::take::Low;
+use crate::take::{self, Low};
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -79,16 +80,17 @@ pub enum Act {
 }
 
 /// The buttons: what each does, its x centre, its look (Items has the
-/// phone's key: a pad's top button, X on a Switch pad).
-fn buttons() -> [(Act, f32, Low); 2] {
-    let top = if actions::device() == actions::Device::Switch { "X" } else { "Y" };
+/// player's phone key).
+fn buttons(scheme: Scheme) -> [(Act, f32, Low); 2] {
     // Both plates grow round their centres, 104 apart, and keep 6 between them.
     // (With the keyboard's keys, the wider ones.)
     let plate = |w: Word, key: &str, s: f32| 22.0 + label_width(w.text(), s) + actions::key_w(key, 20.0);
     let size = labels::size_if(16.0, |s| (plate(Word::Ok, "E", s) + plate(Word::Items, "Tab", s)) / 2.0 + 6.0 <= 104.0);
+    let (ok, items) = (take::fixed(scheme, "E", "A"), glyphs::items(scheme));
+    let size = take::fit(size, &[(Word::Ok, &ok, 188.0), (Word::Items, &items, 292.0)], &["E", "Tab"]);
     [
-        (Act::Ok, 188.0, Low { word: Word::Ok, size, key: "E", pad: Pad::Face("A"), cell: (6.0, 1.0), glow: true }),
-        (Act::Items, 292.0, Low { word: Word::Items, size, key: "Tab", pad: Pad::Face(top), cell: crate::take::CASE, glow: false }),
+        (Act::Ok, 188.0, Low { word: Word::Ok, size, key: ok, cell: (6.0, 1.0), glow: true }),
+        (Act::Items, 292.0, Low { word: Word::Items, size, key: items, cell: take::CASE, glow: false }),
     ]
 }
 
@@ -320,10 +322,10 @@ pub fn set_hover(a: Option<Act>) {
 
 /// The button at a point: icon and plate together.
 pub fn at(scheme: Scheme, (x, y): (f32, f32)) -> Option<Act> {
-    buttons()
+    buttons(scheme)
         .iter()
         .find(|(_, cx, b)| {
-            let r = b.target(*cx, scheme);
+            let r = b.target(*cx);
             x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]
         })
         .map(|b| b.0)
@@ -366,12 +368,12 @@ pub fn frame(now: f64, frame: u64, scheme: Scheme) -> (Vec<Ui>, Option<[f32; 4]>
         if let Some(r) = &*ROOM.lock().unwrap() {
             ui.extend(case_line(r));
         }
-        for (_, cx, b) in &buttons() {
-            b.draw(&mut ui, *cx, scheme);
+        for (_, cx, b) in &buttons(scheme) {
+            b.draw(&mut ui, *cx);
         }
     }
     let hover = HOVER.load(Relaxed);
-    let focus = buttons().iter().find(|b| open && b.0 as u32 + 1 == hover).map(|(_, cx, b)| b.target(*cx, scheme));
+    let focus = buttons(scheme).iter().find(|b| open && b.0 as u32 + 1 == hover).map(|(_, cx, b)| b.target(*cx));
     (ui.into_iter().map(|u| u.faded(g.0)).collect(), focus)
 }
 

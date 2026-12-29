@@ -79,6 +79,15 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
   volume, Reset to defaults. No Frame rate row (the game already draws 60 a second). Mouse Speed stays in the game's Settings,
   and Reset doesn't touch it. What is set outside the game (command line, RecompLauncher, options.txt) wins: its row is dimmed,
   says where it was set, and the box skips it. F1 unchanged (gameplay keys only). Built 2026-12-21 (`settings_ui.rs`).
+- **Customize controls** (the user, 2026-12-28: "Approve the design"; spec `design/customize-controls-2026-12-28.md`):
+  - "Controls" stands beside "Reset to defaults" on Recomp settings and opens the page, in the look of where it is opened. One tab for all controllers, one for keyboard and mouse.
+  - Two places for each action. A button in use swaps without asking; a line says what moved. Default and Clear work on the box; the last row resets the tab, with a question.
+  - In play and in menus are two groups: a button may be in both. Fixed: Esc and Start for the phone, the menus' arrows, Select and Back.
+  - Aim is Hold or Toggle, for each tab. Toggle ends with the second press and whenever the game lowers the gun, and never comes back by itself.
+  - Timed circles use and show the player's move keys. The double tap and the stick's flick back always work and have no row.
+  - Letters are those printed on the player's keyboard (Z Q S D on a French one), on every prompt and picture.
+  - While a new button is waited for, the presses go to the page only. Buttons pressed together are one press.
+  - With no button for a page, LB / RB (Q / E) or the next free one does it, and the prompts show that one: nobody gets stuck.
 - **The controls picture follows every gameplay key** (the user, 2026-12-14: "New keys are being added so remember to update the
   controllers screen ... always consider the controllers screen when adding new keys"): whoever adds, moves or removes a
   key updates it in the same change, for keyboard and mouse and every controller kind (`tools/controls-art/gen_red.py`),
@@ -121,6 +130,8 @@ review that led to them: `docs/design/improvements-2026-12-12.md`).
 13. **Controller parity:** whatever the keyboard / mouse can do, the controller can too.
 
 ## Layout
+
+The defaults. The player may change everything in play, the page buttons and the floors (Customize controls, above).
 
 | Action | Keyboard / mouse | Xbox | PS5 | Switch | Steam Deck |
 |---|---|---|---|---|---|
@@ -179,6 +190,7 @@ E is Select in menus except where Q / E turn pages (the phone's pages, the save 
 
 ## Testing a controls change
 
+- A new action goes into `bindings.rs`, the page, the prompts and the picture (`controls_rows.rs`) in one change. No prompt names a key itself: it asks `glyphs.rs`.
 - Update the F1 picture with the key (rule above). Every device: keyboard / mouse, and each controller (or `RED_DEVICE=...`); check the rail, prompts, scheme icon
   and the F1 / View picture.
 - Focus loss / Alt+Tab in gameplay: the phone opens, the pointer is free; back in play it is captured again.

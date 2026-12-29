@@ -15,12 +15,16 @@ impl GLContext {
     }
 }
 
+use crate::bindings::Mouse;
+
 /// One input event from the window, keyboard or a game controller.
 pub enum Input {
     /// Left mouse button: (phase 0 down / 1 move / 3 up, window x, y).
     Mouse(u32, f32, f32),
     /// Right mouse button down / up.
     RightMouse(bool),
+    /// The middle one and the ones at the side.
+    MouseButton(Mouse, bool),
     /// The mouse wheel turned: notches, positive away from the user.
     Wheel(i32),
     /// A key went down or up (key repeats are dropped); shift held.
@@ -218,6 +222,7 @@ impl Window {
         let mut toggle = false;
         test_pad::plug(self.opened);
         let pad_ids: Vec<u32> = self.pads.iter().map(|p| p.0).collect();
+        let extras: Vec<u8> = self.pads.iter().map(|p| pad_extras(&p.1)).collect();
         let wanted = |which: u32| match ONLY_PAD.get().copied().flatten() {
             None => true,
             Some(n) => pad_ids.iter().position(|&i| i == which) == Some(n),
@@ -228,6 +233,9 @@ impl Window {
         let trackpads: Vec<u32> = self.pads.iter().filter(|p| valve.contains(&p.0) && p.1.touchpads_count() > 0).map(|p| p.0).collect();
         let pad = |which: u32, e: Input, out: &mut Vec<Input>| {
             crate::trackpad::set_direct(trackpads.contains(&which));
+            if let Some(i) = pad_ids.iter().position(|&i| i == which) {
+                crate::actions::set_extras(extras[i]);
+            }
             out.push(e);
         };
         // All of this pass's events first, then what the Valve controller's
@@ -287,6 +295,8 @@ impl Window {
                 Event::MouseButtonUp { mouse_btn: MouseButton::Left, which, .. } if which != TOUCH_MOUSE && steam.button(0, false) => {}
                 Event::MouseButtonDown { mouse_btn: MouseButton::Right, which, .. } if which != TOUCH_MOUSE && steam.button(1, true) => {}
                 Event::MouseButtonUp { mouse_btn: MouseButton::Right, which, .. } if which != TOUCH_MOUSE && steam.button(1, false) => {}
+                Event::MouseButtonDown { mouse_btn, which, .. } if more_button(mouse_btn).is_some_and(|b| which != TOUCH_MOUSE && steam.button(b.1, true)) => {}
+                Event::MouseButtonUp { mouse_btn, which, .. } if more_button(mouse_btn).is_some_and(|b| which != TOUCH_MOUSE && steam.button(b.1, false)) => {}
                 Event::MouseWheel { y, .. } if y != 0.0 && steam.wheel() => {}
                 Event::MouseButtonDown { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(0, x, y)),
                 Event::MouseMotion { which, mousestate, x, y, xrel, yrel, .. } => {
@@ -305,6 +315,8 @@ impl Window {
                 Event::MouseButtonUp { mouse_btn: MouseButton::Left, x, y, .. } => out.push(Input::Mouse(3, x, y)),
                 Event::MouseButtonDown { mouse_btn: MouseButton::Right, .. } => out.push(Input::RightMouse(true)),
                 Event::MouseButtonUp { mouse_btn: MouseButton::Right, .. } => out.push(Input::RightMouse(false)),
+                Event::MouseButtonDown { mouse_btn, .. } if more_button(mouse_btn).is_some() => out.extend(more_button(mouse_btn).map(|b| Input::MouseButton(b.0, true))),
+                Event::MouseButtonUp { mouse_btn, .. } if more_button(mouse_btn).is_some() => out.extend(more_button(mouse_btn).map(|b| Input::MouseButton(b.0, false))),
                 Event::MouseWheel { integer_y: y, direction, .. } if y != 0 => {
                     let flipped = direction == sdl3::mouse::MouseWheelDirection::Flipped;
                     out.push(Input::Wheel(if flipped { -y } else { y }));
@@ -381,6 +393,7 @@ impl Window {
                     );
                     crate::steam_kbm::trace(|| format!("controller {} has {} trackpads", which.raw(), pad.touchpads_count()));
                     crate::actions::set_device(kind);
+                    crate::actions::set_extras(pad_extras(&pad));
                     self.pads.push((which.raw(), pad));
                     out.push(Input::PadPlugged(true));
                 }
@@ -559,7 +572,34 @@ fn pad_trace(e: &sdl3::event::Event, now: f64) {
     }
 }
 
-/// RED_PLUG_PAD=xbox / ps5 / switch / deck: a virtual controller is plugged in
+/// The mouse's buttons beside the left and the right one, with steam_kbm.rs's
+/// number.
+fn more_button(b: sdl3::mouse::MouseButton) -> Option<(Mouse, u8)> {
+    use sdl3::mouse::MouseButton as M;
+    match b {
+        M::Middle => Some((Mouse::Middle, 2)),
+        M::X1 => Some((Mouse::Side1, 3)),
+        M::X2 => Some((Mouse::Side2, 4)),
+        M::Left | M::Right | M::Unknown => None,
+    }
+}
+
+/// The buttons this controller has that not every one has.
+fn pad_extras(p: &sdl3::gamepad::Gamepad) -> u8 {
+    use sdl3::gamepad::Button as P;
+    crate::actions::extras(|b| {
+        let place = match b {
+            Button::Paddle1 => P::RightPaddle1,
+            Button::Paddle2 => P::LeftPaddle1,
+            Button::Paddle3 => P::RightPaddle2,
+            Button::Paddle4 => P::LeftPaddle2,
+            _ => P::Touchpad,
+        };
+        p.has_button(place)
+    })
+}
+
+/// RED_PLUG_PAD=xbox / elite (with four paddles) / ps5 / switch / deck: a virtual controller is plugged in
 /// when the window opens, and no real one is used (test runs without hands on
 /// one). `--key=F1-F2:VPad:N` holds its button N (SDL's gamepad numbers: 0
 /// south, 1 east, 2 west, 3 north, ...), `VAxis:N=v` its axis N: they come in
@@ -605,8 +645,14 @@ pub mod test_pad {
         (d.vendor_id, d.product_id) = ids;
         (d.naxes, d.axis_mask) = (6, (1 << 6) - 1);
         // (A Deck's trackpads' presses are buttons 20, left, and 21.)
-        let buttons = if kind == "deck" { 22 } else { 15 };
-        (d.nbuttons, d.button_mask) = (buttons, (1 << buttons) - 1);
+        // (SDL numbers what is there without gaps: 15 to 18 are an Elite's paddles, 15 a PS5's touchpad.)
+        let (buttons, not) = match kind {
+            "deck" => (22, 0),
+            "elite" => (20, 1 << 15),
+            "ps5" => (21, 0x1f << 15),
+            _ => (15, 0),
+        };
+        (d.nbuttons, d.button_mask) = (buttons, ((1 << buttons) - 1) & !not);
         let mut pads = [j::SDL_VirtualJoystickTouchpadDesc::default(); 2];
         pads.iter_mut().for_each(|p| p.nfingers = 1);
         if kind == "deck" {
@@ -635,6 +681,12 @@ pub mod test_pad {
 }
 
 pub use sdl3::keyboard::Scancode;
+
+/// What the player's keyboard writes with a key alone. None: nothing.
+pub fn printed_on(k: Scancode) -> Option<char> {
+    let code = unsafe { sdl3::sys::keyboard::SDL_GetKeyFromScancode(sdl3::sys::scancode::SDL_Scancode(k as i32), sdl3::sys::keycode::SDL_KMOD_NONE, true) };
+    char::from_u32(code.0)
+}
 
 /// A controller button, named by the label printed on it (as SDL2 did with
 /// SDL_GAMECONTROLLER_USE_BUTTON_LABELS): A confirms on every controller,

@@ -35,6 +35,9 @@ Day-by-day details: `DEVELOPMENT.md`.
 - **2026-12-26 (in 1.3.6):** the port's own labels, pages, controls picture and achievement descriptions are in the game's language (French, Italian, German,
   Spanish), with the game's own words where it has them; achievement names stay in English. One file has the words: `labels.rs`. Checked in hidden runs on Windows, the Mac and the Deck, with simulated controllers.
 
+- **2026-12-28 (after 1.3.6, not released):** the player's own buttons, on a Controls page in Recomp settings (`bindings.rs`, `customize.rs`; `DEVELOPMENT.md`, last section). Checked in hidden runs on Windows, the Mac and the Deck.
+  Not checked: real paddles, touchpads and side buttons, the Deck's back buttons through Steam, a "down" timed circle, the radio and chapter results with changed buttons.
+
 A player has finished the story three times (their report, 2026-12-23, with a log from 1.2.3).
 
 Not checked yet: real PS5 / Switch controllers, the Steam Deck's controls by hand
@@ -221,6 +224,9 @@ Timing is real time, so scripted frame numbers drift by a few hundred frames bet
 | `--hidden` / `RED_HIDDEN=1` | The window is never shown (no full screen); the mouse is never captured, warped or hidden (logged with `RED_INPUTLOG`). Use it for every scripted run |
 | `--dump=F1,F2,...:FILE` | Memory dumps at several frames (`FILE.F1`, ...); one frame keeps `FILE` |
 | `RED_DEVICE=xbox` / `ps5` / `switch` / `deck` | Forces the controller kind for prompts, the notice and the controls picture |
+| `RED_BIND="controller.reload=b;keyboard.reload=G,MouseMiddle"` | Other buttons for this run (`-`: none; `keyboard.aim_mode=toggle`). The player's file isn't written |
+| `RED_BIND_AT="1500:keyboard.aim_mode=toggle"` | The same, from that frame on |
+| `RED_KEYS="W=Z,A=Q"` / `RED_MAC_KEYS=1` | Letters printed on the keyboard / the names of a Mac's keys |
 | `RED_SETTINGS=1` | A test run (`--frames`, scripted, hidden) reads and writes `settings.json` in its `--home`; without it such runs do neither |
 | `RED_GAMING_MODE=1` | As in the Deck's Gaming Mode: the Full screen row is dimmed |
 | `RED_LZMA=check` / `game` | The game's LZMA decoder beside the native one, compared on every call / the game's alone |

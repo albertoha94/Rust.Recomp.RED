@@ -11,11 +11,11 @@
 //! "You Have Failed". The port touches the game's own buttons, which are not
 //! drawn (hud.rs) and take no clicks; input.rs reads the keys.
 
-use crate::actions::{Pad, Scheme};
+use crate::actions::Scheme;
 use crate::gfx::Ui;
 use crate::labels::{self, Word};
 use crate::screens::Btn;
-use crate::take::{Low, ROOM, ROOM_ESC};
+use crate::take::{fixed, Low, ROOM, ROOM_ESC};
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -30,11 +30,11 @@ pub enum Act {
 }
 
 /// The buttons: what each does, its x centre, its look.
-fn buttons() -> [(Act, f32, Low); 2] {
+fn buttons(scheme: Scheme) -> [(Act, f32, Low); 2] {
     let size = labels::size(16.0, &[(Word::Retry, ROOM), (Word::Quit, ROOM_ESC)]);
     [
-        (Act::Retry, 188.0, Low { word: Word::Retry, size, key: "E", pad: Pad::Face("A"), cell: (3.0, 3.0), glow: false }),
-        (Act::Quit, 292.0, Low { word: Word::Quit, size, key: "Esc", pad: Pad::Face("B"), cell: (7.0, 2.0), glow: false }),
+        (Act::Retry, 188.0, Low { word: Word::Retry, size, key: fixed(scheme, "E", "A"), cell: (3.0, 3.0), glow: false }),
+        (Act::Quit, 292.0, Low { word: Word::Quit, size, key: fixed(scheme, "Esc", "B"), cell: (7.0, 2.0), glow: false }),
     ]
 }
 
@@ -120,10 +120,10 @@ pub fn set_hover(a: Option<Act>) {
 
 /// The button at a point: icon and plate together.
 pub fn at(scheme: Scheme, (x, y): (f32, f32)) -> Option<Act> {
-    buttons()
+    buttons(scheme)
         .iter()
         .find(|(_, cx, b)| {
-            let r = b.target(*cx, scheme);
+            let r = b.target(*cx);
             x >= r[0] && y >= r[1] && x < r[0] + r[2] && y < r[1] + r[3]
         })
         .map(|b| b.0)
@@ -138,12 +138,12 @@ pub fn frame(now: f64, frame: u64, scheme: Scheme) -> (Vec<Ui>, Option<[f32; 4]>
     *g = ((if open { g.0 + step } else { g.0 - step }).clamp(0.0, 1.0), now);
     let mut ui = Vec::new();
     if g.0 > 0.0 {
-        for (_, cx, b) in &buttons() {
-            b.draw(&mut ui, *cx, scheme);
+        for (_, cx, b) in &buttons(scheme) {
+            b.draw(&mut ui, *cx);
         }
     }
     let hover = HOVER.load(Relaxed);
-    let focus = buttons().iter().find(|b| open && b.0 as u32 + 1 == hover).map(|(_, cx, b)| b.target(*cx, scheme));
+    let focus = buttons(scheme).iter().find(|b| open && b.0 as u32 + 1 == hover).map(|(_, cx, b)| b.target(*cx));
     (ui.into_iter().map(|u| u.faded(g.0)).collect(), focus)
 }
 
@@ -155,8 +155,8 @@ mod tests {
     fn buttons_where_the_mock_has_them() {
         let k = Scheme::Keyboard;
         let near = |a: [f32; 4], b: [f32; 4]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1.5);
-        assert!(near(buttons()[0].2.target(188.0, k), [152.7, 236.0, 70.6, 72.0]), "{:?}", buttons()[0].2.target(188.0, k));
-        assert!(near(buttons()[1].2.target(292.0, k), [257.5, 236.0, 68.9, 72.0]), "{:?}", buttons()[1].2.target(292.0, k));
+        assert!(near(buttons(k)[0].2.target(188.0), [152.7, 236.0, 70.6, 72.0]), "{:?}", buttons(k)[0].2.target(188.0));
+        assert!(near(buttons(k)[1].2.target(292.0), [257.5, 236.0, 68.9, 72.0]), "{:?}", buttons(k)[1].2.target(292.0));
         assert_eq!(at(k, (188.0, 258.0)), Some(Act::Retry));
         assert_eq!(at(k, (292.0, 300.0)), Some(Act::Quit));
         // Between them, and the game's own places: nothing.

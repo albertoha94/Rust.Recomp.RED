@@ -1,8 +1,8 @@
 //! The timed circles (quick time events) in cutscenes: a key for each.
 //!
 //! Approved mock B (2026-12-17, build/review-2026-12-14/mocks-qte): a plate
-//! with the key on the circle's ring, towards the middle of the screen. W A S D
-//! (and the arrows), the D-pad or the left stick send the game's own press for
+//! with the key on the circle's ring, towards the middle of the screen. The
+//! player's move keys (and the arrows), the D-pad or the stick that moves Leon send the game's own press for
 //! that direction; the mouse click on the circle still works.
 //!
 //! The game: the cutscene manager M = *(0x238d48) plays the cutscene object
@@ -14,8 +14,11 @@
 //! M, which takes it (docs/design/playtest-2026-12-16.md section A).
 
 use crate::actions::{self, Scheme};
+use crate::bindings::{self, Action, Bind, Dir};
 use crate::gfx::Ui;
+use crate::glyphs::{self, Glyph, CIRCLE};
 use crate::palette::{rgba, ACCENT_HI, INK};
+use crate::window::Scancode as K;
 use crate::{Cpu, Host};
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::Mutex;
@@ -45,16 +48,21 @@ const SKIPPABLE: u32 = 0x79;
 const SKIP_ASKED: u32 = 0x7a;
 
 /// The four directions: the game's code, the circle's centre (game points),
-/// where the key goes (34 points in, towards the middle), its key and arm.
+/// where the key goes (34 points in, towards the middle), the move whose key
+/// it is, and the arm.
 pub const UP: u32 = 5;
 pub const DOWN: u32 = 6;
 pub const LEFT: u32 = 7;
 pub const RIGHT: u32 = 8;
-const PLACES: [(u32, (f32, f32), &str, &str); 4] =
-    [(RIGHT, (402.0, 160.0), "D", "r"), (LEFT, (78.0, 160.0), "A", "l"), (UP, (240.0, 78.0), "W", "u"), (DOWN, (240.0, 242.0), "S", "d")];
+const PLACES: [(u32, (f32, f32), Action, Dir); 4] =
+    [(RIGHT, (402.0, 160.0), Action::MoveRight, Dir::Right), (LEFT, (78.0, 160.0), Action::MoveLeft, Dir::Left), (UP, (240.0, 78.0), Action::MoveForward, Dir::Up), (DOWN, (240.0, 242.0), Action::MoveBack, Dir::Down)];
 /// The plate and the key on it.
 const PLATE: f32 = 38.0;
 const KEY: f32 = 30.0;
+/// A plate wider than that, beside a circle at the left or right: under it,
+/// and this far inside the picture.
+const UNDER: f32 = 214.0;
+const EDGE: f32 = 3.0;
 
 /// A circle hit right / missed (wrong key or too late): the game has no
 /// sound of its own for either (its sound list, `JukeboxSounds`, has none).
@@ -196,21 +204,56 @@ pub fn frame(h: &Host, frame: u64, scheme: Scheme) -> Vec<Ui> {
     if code == 0 || crate::dead::up(frame) {
         return Vec::new();
     }
-    let Some(&(_, c, key, arm)) = PLACES.iter().find(|p| p.0 == code) else { return Vec::new() };
-    plate(scheme, c, key, arm)
+    let Some(&(_, c, a, arm)) = PLACES.iter().find(|p| p.0 == code) else { return Vec::new() };
+    plate(scheme, c, a, arm)
 }
 
-fn plate(scheme: Scheme, c: (f32, f32), key: &str, arm: &str) -> Vec<Ui> {
-    let r = [c.0 - PLATE / 2.0, c.1 - PLATE / 2.0, PLATE, PLATE];
-    let mut ui = vec![Ui::Rect(r, rgba(INK, 0.6)), Ui::Rect([r[0], r[1] + PLATE - 1.0, PLATE, 1.0], rgba(ACCENT_HI, 1.0))];
-    match scheme {
-        Scheme::Keyboard => actions::keycap(&mut ui, key, [c.0 - KEY / 2.0, c.1 - KEY / 2.0, KEY, KEY], true),
-        Scheme::Controller => actions::dpad_dim(&mut ui, c, KEY, arm, 0.8),
+/// The key that hits a circle: the player's main one for that move; without
+/// one the arrow, if it has nothing else to do.
+fn key(a: Action, d: Dir) -> Option<Glyph> {
+    let keys = &bindings::now().keyboard;
+    let arrow = Bind::Key(match d {
+        Dir::Up => K::Up,
+        Dir::Down => K::Down,
+        Dir::Left => K::Left,
+        Dir::Right => K::Right,
+    });
+    let free = !bindings::MOVES.into_iter().any(|a| keys.has(a, arrow));
+    keys.shown(a).or(free.then_some(arrow)).map(glyphs::of)
+}
+
+fn plate(scheme: Scheme, c: (f32, f32), a: Action, arm: Dir) -> Vec<Ui> {
+    let key = match scheme {
+        Scheme::Keyboard => match key(a, arm) {
+            Some(k) => Some(k),
+            None => return Vec::new(),
+        },
+        Scheme::Controller => None,
+    };
+    let w = key.as_ref().map_or(PLATE, |k| (k.w_in(CIRCLE) + PLATE - KEY).max(PLATE));
+    let c = match arm {
+        Dir::Left if w > PLATE => (44.0_f32.max(w / 2.0 + EDGE), UNDER),
+        Dir::Right if w > PLATE => (436.0_f32.min(480.0 - EDGE - w / 2.0), UNDER),
+        _ => c,
+    };
+    let r = [c.0 - w / 2.0, c.1 - PLATE / 2.0, w, PLATE];
+    let mut ui = vec![Ui::Rect(r, rgba(INK, 0.6)), Ui::Rect([r[0], r[1] + PLATE - 1.0, w, 1.0], rgba(ACCENT_HI, 1.0))];
+    match key {
+        Some(k) => k.draw_in(&mut ui, c, CIRCLE),
+        None => {
+            let lit = match arm {
+                Dir::Up => "u",
+                Dir::Down => "d",
+                Dir::Left => "l",
+                Dir::Right => "r",
+            };
+            actions::dpad_dim(&mut ui, c, KEY, lit, 0.8)
+        }
     }
     ui
 }
 
-/// Which direction the left stick is held clearly in (diagonals: none).
+/// Which direction the stick is held clearly in (diagonals: none).
 pub fn stick_way(x: f32, y: f32) -> Option<u32> {
     const ON: f32 = 0.6;
     const OFF: f32 = 0.35;
